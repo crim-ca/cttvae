@@ -1,6 +1,6 @@
 defaults:
   - _self_
-  - dataset: churn_modelling
+  - dataset: creditcard
   - datagen_method: smote
   # experiment configs allow for version control of specific hyperparameters
   # e.g. best hyperparameters for given model and datamodule
