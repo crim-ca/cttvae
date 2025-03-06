@@ -1,0 +1,22 @@
+name: churn_modelling
+
+target_column: "Exited"
+
+preprocess:
+  num_columns: [ "CreditScore", "Age", "Balance", "EstimatedSalary"]
+  cat_columns: ['Geography', 'Gender']
+
+splits:
+  train:
+    path: train_churn_modelling.csv
+    size: 0.8
+    shuffle_seed: 42
+  test:
+    path: test_churn_modelling.csv
+    size: 0.2
+    shuffle_seed: 42
+
+
+
+
+

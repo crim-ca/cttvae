@@ -3,10 +3,9 @@ from omegaconf import OmegaConf
 from omegaconf import DictConfig as Config
 import pandas as pd
 from sklearn.model_selection import train_test_split
-from sklearn.preprocessing import StandardScaler, OneHotEncoder
+from sklearn.preprocessing import StandardScaler, OneHotEncoder, LabelEncoder
 from sklearn.compose import ColumnTransformer
 from typing import Tuple 
-
 import logging
 
 _log = logging.getLogger(__name__)
@@ -24,7 +23,7 @@ def transform(df: pd.DataFrame, cfg: Config) -> pd.DataFrame:
             ('num', StandardScaler(), num_cols),
             ('cat', OneHotEncoder(), cat_cols)
         ],
-        remainder='drop'  # Drop any columns not explicitly transformed
+        remainder='passthrough',
     )
 
     X_processed = preprocessor.fit_transform(X)
@@ -53,23 +52,16 @@ def split_dataset(df: pd.DataFrame, cfg: Config, test_size=0.2, random_state=42)
 
 @hydra.main(version_base=None, config_path='../conf', config_name="datagen")
 def preprocess_data(cfg:Config) -> None:
-    # Load the dataset from the specified path
-    data_path = cfg.paths.processed_data_dir + cfg.dataset.name + ".csv" # cfg.paths.data_dir + cfg.dataset.splits.train.path.split('/')[-1] 
+    data_path = cfg.paths.clean_data_dir + cfg.dataset.name + ".csv"
     df = pd.read_csv(data_path)
 
-    # Preprocess the data using the preprocessing function
+    # preprocessing step
     preprocessed_df = transform(df, cfg)
 
-    # Split the data using the configured test size
     train_data, test_data = split_dataset(preprocessed_df, cfg, test_size=cfg.dataset.splits.test.size, random_state=cfg.dataset.splits.train.shuffle_seed)
 
-    # Log the shapes of the datasets
-    _log.info(f"Training Data Shape: {train_data.shape}")
-    _log.info(f"Testing Data Shape: {test_data.shape}")
-
-    # Further processing or saving the data as needed
-    train_data.to_csv(cfg.dataset.splits.train.path, index=False)
-    test_data.to_csv(cfg.dataset.splits.test.path, index=False)
+    train_data.to_csv(cfg.paths.processed_data_dir + cfg.dataset.splits.train.path, index=False)
+    test_data.to_csv(cfg.paths.processed_data_dir + cfg.dataset.splits.test.path, index=False)
 
 
 if __name__ == "__main__":
