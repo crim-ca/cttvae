@@ -1,0 +1,7 @@
+name: ctabgan
+description: Oversample the minority class using CTABGAN
+
+# TODO
+params:
+  random_state: 42
+  sampling_strategy: 'minority'

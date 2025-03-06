@@ -1,12 +1,37 @@
 # syngen01
 
+## Getting Started
 
+Install environment:
 
-## Getting started
+```bash
+mamba env create -f environment.yml
+```
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+Activate environment and install package:
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+```bash
+conda activate syngen-env
+make setup
+```
+
+Fill required variables in .env (see .env.example):
+
+Run the benchmark:
+
+```bash
+
+Run the benchmark:
+
+```bash
+make bench
+```
+
+To update the conda env:
+
+```bash
+make update
+```
 
 ## Add your files
 

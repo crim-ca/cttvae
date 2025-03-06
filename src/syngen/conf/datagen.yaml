@@ -1,0 +1,25 @@
+defaults:
+  - _self_
+  - dataset: machine_predictive_maintenance
+  - datagen_method: smote
+  # experiment configs allow for version control of specific hyperparameters
+  # e.g. best hyperparameters for given model and datamodule
+  # - experiment: oversampling
+  #- MLE_model: all
+  
+paths:
+  raw_data_dir: "/misc/data29-bs/syngen01/01_raw/"
+  processed_data_dir: "/misc/data29-bs/syngen01/02_processed/"
+  data_dir: "/misc/data29-bs/syngen01/03_primary/"
+  synth_data_dir: "/misc/data29-bs/syngen01/07_model_output/"
+  datagen_methods_dir: "/misc/data29-bs/syngen01/datagen_methods/"
+  MLE_models_dir: "/misc/data29-bs/syngen01/MLE_models/"
+  
+sampling:
+  method: augment # or replace
+  target_distribution: balanced # or original 
+
+my_secret_variable: 843
+
+
+    
