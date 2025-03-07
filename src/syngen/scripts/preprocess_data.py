@@ -21,7 +21,7 @@ def transform(df: pd.DataFrame, cfg: Config) -> pd.DataFrame:
     preprocessor = ColumnTransformer(
         transformers=[
             ('num', StandardScaler(), num_cols),
-            ('cat', OneHotEncoder(), cat_cols)
+            ('cat', OneHotEncoder(handle_unknown='ignore'), cat_cols)
         ],
         remainder='passthrough',
     )
@@ -30,7 +30,7 @@ def transform(df: pd.DataFrame, cfg: Config) -> pd.DataFrame:
 
     # Convert the processed data back to a DataFrame
     feature_names = preprocessor.get_feature_names_out()
-    X_processed_df = pd.DataFrame(X_processed, columns=feature_names)
+    X_processed_df = pd.DataFrame(X_processed, columns=feature_names, index=df.index)
     X_processed_df[cfg.dataset.target_column] = y  # Add the target column back
     return X_processed_df
 
@@ -62,7 +62,6 @@ def preprocess_data(cfg:Config) -> None:
 
     train_data.to_csv(cfg.paths.processed_data_dir + cfg.dataset.splits.train.path, index=False)
     test_data.to_csv(cfg.paths.processed_data_dir + cfg.dataset.splits.test.path, index=False)
-
 
 if __name__ == "__main__":
     preprocess_data()
