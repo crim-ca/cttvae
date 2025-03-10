@@ -13,8 +13,8 @@ _log = logging.getLogger(__name__)
 
 
 def transform(df: pd.DataFrame, cfg: Config) -> pd.DataFrame:
-    # X = df.drop(columns=[cfg.dataset.target_column])
-    # y = df[cfg.dataset.target_column]
+    X = df.drop(columns=[cfg.dataset.target_column])
+    y = df[cfg.dataset.target_column]
 
     num_cols = list(cfg.dataset.preprocess.num_columns)
     cat_cols = list(cfg.dataset.preprocess.cat_columns)
@@ -27,12 +27,12 @@ def transform(df: pd.DataFrame, cfg: Config) -> pd.DataFrame:
         remainder='passthrough',
     )
 
-    X_processed = preprocessor.fit_transform(df)
+    X_processed = preprocessor.fit_transform(X)
 
     # Convert the processed data back to a DataFrame
     feature_names = preprocessor.get_feature_names_out()
     X_processed_df = pd.DataFrame(X_processed, columns=feature_names, index=df.index)
-    # X_processed_df[cfg.dataset.target_column] = y  # Add the target column back
+    X_processed_df[cfg.dataset.target_column] = y  # Add the target column back
     return X_processed_df
 
 

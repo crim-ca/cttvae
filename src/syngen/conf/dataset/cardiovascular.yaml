@@ -1,0 +1,18 @@
+name: cardiovascular
+
+target_column: "cardio"
+
+preprocess:
+  num_columns: ['age', 'gender', 'height', 'weight', 'ap_hi', 'ap_lo',
+       'cholesterol', 'gluc', 'smoke', 'alco', 'active']
+  cat_columns: []
+
+splits:
+  train:
+    path: train_cardiovascular.csv
+    size: 0.8
+    shuffle_seed: 42
+  test:
+    path: test_cardiovascular.csv
+    size: 0.2
+    shuffle_seed: 42
