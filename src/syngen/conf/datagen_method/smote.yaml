@@ -1,0 +1,6 @@
+name: smote
+description: Oversample the minority class using SMOTE
+
+params:
+  random_state: 42
+  sampling_strategy: 'minority'

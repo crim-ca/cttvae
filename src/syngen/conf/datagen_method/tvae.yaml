@@ -1,0 +1,7 @@
+name: tvae
+description: Oversample the minority class using TVAE
+
+# TODO
+params:
+  random_state: 42
+  sampling_strategy: 'minority'

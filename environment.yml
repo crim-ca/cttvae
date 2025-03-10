@@ -1,0 +1,30 @@
+#TODO : follow best practices here : https://crim-ca.atlassian.net/wiki/spaces/CRIMM/pages/8324528/Conda
+name: syngen-env
+channels: # channels ordered by priority (from most specific to most general/default)
+  - pytorch
+  - nvidia
+  - plotly
+  - conda-forge
+dependencies:
+  - python
+  - jupyter=1
+  - jupyterlab
+  - hydra
+  - hydra-submitit-launcher
+  - pytorch
+  - pytorch-cuda
+  - pandas
+  - ruff
+  - plotly
+  - nbstripout
+  - pytest
+  - tqdm
+  - setuptools
+  - pip
+  - scikit-learn
+  - seaborn
+  - matplotlib
+  - numpy
+  - scipy
+  - imbalanced-learn
+  - mlflow

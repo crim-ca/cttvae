@@ -1,0 +1,19 @@
+name: machine_predictive_maintenance
+
+target_column: "Target"
+
+preprocess:
+  num_columns: ["Air temperature [K]", "Process temperature [K]", "Rotational speed [rpm]", "Torque [Nm]", "Tool wear [min]"]
+  cat_columns: ['Type', 'Failure Type']
+
+splits:
+  train:
+    path: train_machine_predictive_maintenance.csv
+    size: 0.8
+    shuffle_seed: 42
+  test:
+    path: test_machine_predictive_maintenance.csv
+    size: 0.2
+    shuffle_seed: 42
+
+

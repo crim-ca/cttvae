@@ -1,0 +1,17 @@
+name: vehicle_insurance_claim
+
+target_column: "FraudFound_P"
+
+preprocess:
+  num_columns: []
+  cat_columns: []
+
+splits:
+  train:
+    path: train_vehicle_insurance_claim.csv
+    size: 0.8
+    shuffle_seed: 42
+  test:
+    path: test_vehicle_insurance_claim.csv
+    size: 0.2
+    shuffle_seed: 42
