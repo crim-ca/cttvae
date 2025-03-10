@@ -79,9 +79,6 @@ def transform_VIC(df: pd.DataFrame, cfg: Config) -> pd.DataFrame:
     numeric_cols = ['Age', 'Deductible', 'DriverRating']
     df[numeric_cols] = scaler.fit_transform(df[numeric_cols])
 
-    # Save preprocessed dataset
-    df.to_csv("vehicle_insurance_claim_preprocessed.csv", index=False)
-
     # Save Encoding & Scaling Objects
     with open("encoding_mappings.pkl", "wb") as f:
         pickle.dump({'label_encoders': label_encoders, 'ordinal_mappings': ordinal_mappings, 
