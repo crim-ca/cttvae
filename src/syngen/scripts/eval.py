@@ -1,6 +1,6 @@
 import numpy as np
 import pandas as pd
-import json
+import joblib
 import hydra
 from omegaconf import OmegaConf
 from omegaconf import DictConfig as Config
@@ -14,6 +14,7 @@ from xgboost import XGBClassifier
 from lightgbm import LGBMClassifier
 from catboost import CatBoostClassifier
 from sklearn.neighbors import NearestNeighbors
+from sklearn.metrics import confusion_matrix, balanced_accuracy_score
 # from sdmetrics.column_pairs import KSTest, TVComplement
 # from sdmetrics.single_column import PearsonCorrelation
 
@@ -43,13 +44,20 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config):
     y_test = test_data[cfg.dataset.target_column]
     
     for name, clf in classifiers.items():
-        clf.fit(X_real, y_real)
-        real_preds = clf.predict(X_test)
+        clf_real = clf.__class__(**clf.get_params())  
+        clf_real.fit(X_real, y_real)
+        joblib.dump(clf_real, f'{cfg.paths.MLE_models_dir}{cfg.datagen_method.name}/{cfg.dataset.name}/{name}_real_model.pkl')
+        real_preds = clf_real.predict(X_test)
         real_report = classification_report(y_test, real_preds, output_dict=True)
-        
-        clf.fit(X_syn, y_syn)
-        syn_preds = clf.predict(X_test)
+
+        clf_syn = clf.__class__(**clf.get_params())  
+        clf_syn.fit(X_syn, y_syn)
+        joblib.dump(clf_syn, f'{cfg.paths.MLE_models_dir}{cfg.datagen_method.name}/{cfg.dataset.name}/{name}_synth_model.pkl')
+        syn_preds = clf_syn.predict(X_test)
         syn_report = classification_report(y_test, syn_preds, output_dict=True)
+
+        real_cm = confusion_matrix(y_test, real_preds)
+        syn_cm = confusion_matrix(y_test, syn_preds)
 
         balanced_acc_real = balanced_accuracy_score(y_test, real_preds)
         balanced_acc_syn = balanced_accuracy_score(y_test, syn_preds)
@@ -63,37 +71,45 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config):
         results[name] = {
             'Balanced Accuracy (Real)': balanced_acc_real,
             'Balanced Accuracy (Synthetic)': balanced_acc_syn,
+            'Balanced Accuracy Diff': balanced_acc_syn - balanced_acc_real,
+
+            'F1 Score (Class 0, Real)': real_report['0']['f1-score'],
+            'F1 Score (Class 0, Synthetic)': syn_report['0']['f1-score'],
+            'F1 Score Diff (Class 0)': syn_report['0']['f1-score'] - real_report['0']['f1-score'],
+
+            'F1 Score (Class 1, Real)': real_report['1']['f1-score'],
+            'F1 Score (Class 1, Synthetic)': syn_report['1']['f1-score'],
+            'F1 Score Diff (Class 1)': syn_report['1']['f1-score'] - real_report['1']['f1-score'],
+
             'AUC-ROC (Real)': auc_real,
             'AUC-ROC (Synthetic)': auc_syn,
-            'F1 Score (Real)': real_report['weighted avg']['f1-score'],
-            'F1 Score (Synthetic)': syn_report['weighted avg']['f1-score']
+            'AUC-ROC Diff': auc_syn - auc_real,
+
+            'Confusion Matrix (Real)': real_cm.tolist(),
+            'Confusion Matrix (Synthetic)': syn_cm.tolist(),
         }
-        
-        # results[name] = {
-        #     'Accuracy (Real)': real_report['accuracy'],
-        #     'Accuracy (Synthetic)': syn_report['accuracy'],
-        #     'Accuracy Diff': real_report['accuracy'] - syn_report['accuracy'],
-        #     'Precision (Real)': real_report['weighted avg']['precision'],
-        #     'Precision (Synthetic)': syn_report['weighted avg']['precision'],
-        #     'Recall (Real)': real_report['weighted avg']['recall'],
-        #     'Recall (Synthetic)': syn_report['weighted avg']['recall'],
-        #     'F1 Score (Real)': real_report['weighted avg']['f1-score'],
-        #     'F1 Score (Synthetic)': syn_report['weighted avg']['f1-score'],
-        #     'Support (Real)': real_report['weighted avg']['support'],
-        #     'Support (Synthetic)': syn_report['weighted avg']['support']
-        # }
-    
-    with open(f'{cfg.dataset.name}_results.json', 'w') as fp:
-        json.dump(results, fp)
+
+
 
     return pd.DataFrame(results).T
+
+def evaluate_fidelity(real_data, synthetic_data):
+    pass
+
+
+def evaluate_correlation(real_data, synthetic_data):
+    pass
+
+
+def evaluate_high_density(real_data, synthetic_data, k=5, percentile=90):
+    pass
 
 
 @hydra.main(version_base=None, config_path='../conf', config_name="datagen")
 def run_evaluation(cfg: Config):
     real_data = pd.read_csv(f"{cfg.paths.processed_data_dir}{cfg.dataset.splits.train.path}")
     test_data = pd.read_csv(f"{cfg.paths.processed_data_dir}{cfg.dataset.splits.train.path}")
-    synthetic_data = pd.read_csv(f"{cfg.paths.processed_data_dir}{cfg.dataset.splits.train.path}") #f"{cfg.paths.synth_data_dir}synthetic_{cfg.dataset.name}.csv")
+    synthetic_data = pd.read_csv(f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/synthetic_{cfg.dataset.name}.csv")
 
     # Check if target column exists
     # if cfg.dataset.target_column not in real_data.columns:
@@ -110,22 +126,19 @@ def run_evaluation(cfg: Config):
     synthetic_data.columns = synthetic_data.columns.str.replace(r"[\[\]<>]", "", regex=True)
     test_data.columns = test_data.columns.str.replace(r"[\[\]<>]", "", regex=True)
 
-    # print("Real Data:", real_data.columns)
-    # print("Synthetic Data:", synthetic_data.columns)
-    # print("Test Data:", test_data.columns)
-
     # Run evaluation
     mle_results = evaluate_mle(real_data, synthetic_data, test_data, cfg)
     # fidelity_results = evaluate_fidelity(real_data, synthetic_data)
     # correlation_results = evaluate_correlation(real_data, synthetic_data)
     # density_results = evaluate_high_density(real_data, synthetic_data)
 
-    print("Machine Learning Efficacy (MLE):\n", mle_results)
+    # Save evaluation results
+    mle_results.to_csv(f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/mle.csv", index=True)
+
+    # print("Machine Learning Efficacy (MLE):\n", mle_results)
     # print("\nFidelity Evaluation:\n", fidelity_results)
     # print("\nCorrelation Evaluation:\n", correlation_results)
     # print("\nHigh-Density Evaluation:\n", density_results)
-    
-    return mle_results#, fidelity_results, correlation_results, density_results
 
 
 if __name__ == "__main__":

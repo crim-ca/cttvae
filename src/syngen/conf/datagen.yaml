@@ -1,6 +1,6 @@
 defaults:
   - _self_
-  - dataset: machine_predictive_maintenance
+  - dataset: churn_modelling
   - datagen_method: smote
   # experiment configs allow for version control of specific hyperparameters
   # e.g. best hyperparameters for given model and datamodule
@@ -11,9 +11,10 @@ paths:
   raw_data_dir: "/misc/data29-bs/syngen01/01_raw/"
   clean_data_dir: "/misc/data29-bs/syngen01/02_clean/"
   processed_data_dir: "/misc/data29-bs/syngen01/03_processed/"
-  synth_data_dir: "/misc/data29-bs/syngen01/07_model_output/"
+  synth_data_dir: "/misc/data29-bs/syngen01/synthetic_data/"
   datagen_methods_dir: "/misc/data29-bs/syngen01/datagen_methods/"
   MLE_models_dir: "/misc/data29-bs/syngen01/MLE_models/"
+  results_dir: "/misc/data29-bs/syngen01/results/"
   
 sampling:
   method: augment # or replace
