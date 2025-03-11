@@ -6,7 +6,8 @@ import joblib
 import hydra
 from omegaconf import OmegaConf
 from omegaconf import DictConfig as Config
-from scipy.stats import ks_2samp
+from scipy.stats import kstest, ks_2samp
+from scipy.stats import gaussian_kde, wasserstein_distance
 from sklearn.metrics import classification_report, balanced_accuracy_score, roc_auc_score
 from sklearn.ensemble import RandomForestClassifier, GradientBoostingClassifier
 from sklearn.linear_model import LogisticRegression
@@ -18,8 +19,6 @@ from catboost import CatBoostClassifier
 from sklearn.neighbors import NearestNeighbors
 from sklearn.metrics import confusion_matrix, balanced_accuracy_score
 # from imblearn.over_sampling import SMOTE
-# from sdmetrics.column_pairs import KSTest, TVComplement
-from sdmetrics.column_pairs import CorrelationSimilarity
 
 
 classifiers = {
@@ -95,29 +94,79 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config):
     return pd.DataFrame(results).T
 
 
-def evaluate_fidelity(real_data, synthetic_data):
-    pass
+def compute_kde(data):
+    # Kernel Density Estimation
+    kde_dict = {}
+    for col in data.columns:
+        kde = gaussian_kde(data[col].dropna())
+        kde_dict[col] = kde
+    return kde_dict
+
+
+def compute_density_error_WD(real_data, synthetic_data, cfg: Config):
+    """Column-wise density estimation error using Wasserstein Distance."""
+    errors = []
+
+    real_kde_dict = compute_kde(real_data)
+    synth_kde_dict = compute_kde(synthetic_data)
+    
+    for col in real_data.columns:
+        real_kde = real_kde_dict[col]
+        synth_kde = synth_kde_dict[col]
+        
+        # Generate sample points based on the combined range
+        min_val = min(real_data[col].min(), synthetic_data[col].min())
+        max_val = max(real_data[col].max(), synthetic_data[col].max())
+
+        sample_points = np.linspace(min_val, max_val, 100)
+        
+        real_density = real_kde(sample_points)
+        synth_density = synth_kde(sample_points)
+        
+        # Wasserstein distance as the density estimation error
+        error = wasserstein_distance(real_density, synth_density)
+        errors.append(error)
+
+    return np.mean(errors) * 100
+
+
+def compute_density_error_KST_TVD(real_data, synthetic_data, cfg: Config):
+    """
+    Column-wise density estimation error using Kolmogorov-SirnovTest (KST) for numerical
+    columns and the Total Variation Distance (TVD) for categorical columns.
+    """
+    errors = []
+    for col in real_data.columns:
+        if np.issubdtype(real_data[col].dtype, np.number):  # Numeric columns --> TODO: check for categorical cols encoded as int
+            error = ks_2samp(real_data[col], synthetic_data[col]).statistic
+        else:
+            real_counts = real_data[col].value_counts(normalize=True)
+            synth_counts = synthetic_data[col].value_counts(normalize=True)
+            all_categories = set(real_counts.index).union(set(synth_counts.index))
+            tvd = 0.5 * sum(abs(real_counts.get(cat, 0) - synth_counts.get(cat, 0)) for cat in all_categories)
+            error = tvd
+        errors.append(error)
+
+    return np.mean(errors) * 100
 
 
 def compute_correlation_matrix(data):
-    """Compute the Pearson correlation matrix."""
-    return data.corr(method='pearson')
+    return data.corr(method='pearson')  # Pearson correlation matrix
 
 
 def compute_pairwise_correlation_error(real_corr, synthetic_corr):
-    """Compute the error rate for pairwise column correlations."""
+    # error rate for pairwise column correlations
     error_matrix = np.abs(real_corr - synthetic_corr)
     return error_matrix.mean().mean() * 100
 
 
 def compute_improvement(baseline_error, new_model_error):
-    """Compute the percentage improvement."""
     return ((baseline_error - new_model_error) / baseline_error) * 100
 
 
 def plot_correlation_error(real_corr, synth_corr, cfg: Config):
     """
-    Generate a heatmap of the absolute differences between correlation matrices 
+    Plots a heatmap of the absolute differences between correlation matrices 
     computed on real and synthetic datasets.
     """
     error_matrix = np.abs(real_corr - synth_corr)
@@ -180,15 +229,17 @@ def run_evaluation(cfg: Config):
 
     # Run evaluation
     mle_results = evaluate_mle(real_data, synthetic_data, test_data, cfg)
-    # fidelity_results = evaluate_fidelity(real_data, synthetic_data)
+    wasserstein_distance = compute_density_error_WD(real_data, synthetic_data, cfg)
+    kst_tvd_dist = compute_density_error_KST_TVD(real_data, synthetic_data, cfg)
     correlation_results = evaluate_correlation(real_data, synthetic_data, cfg)
-    # density_results = evaluate_high_density(real_data, synthetic_data)
+    # density_results = evaluate_high_density(real_data, synthetic_data, cfg)
 
     # Save evaluation results
     mle_results.to_csv(f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/mle.csv", index=True)
 
     print("Machine Learning Efficacy (MLE):\n", mle_results)
-    # print("\nFidelity Evaluation:\n", fidelity_results)
+    print("\nWasserstein Distance:\n", wasserstein_distance)
+    print("\nKST/TVD:\n", kst_tvd_dist)
     print("\nCorrelation Evaluation:\n", correlation_results)
     # print("\nHigh-Density Evaluation:\n", density_results)
 
