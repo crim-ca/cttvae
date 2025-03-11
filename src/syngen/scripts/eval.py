@@ -1,5 +1,7 @@
 import numpy as np
 import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
 import joblib
 import hydra
 from omegaconf import OmegaConf
@@ -15,8 +17,9 @@ from lightgbm import LGBMClassifier
 from catboost import CatBoostClassifier
 from sklearn.neighbors import NearestNeighbors
 from sklearn.metrics import confusion_matrix, balanced_accuracy_score
+# from imblearn.over_sampling import SMOTE
 # from sdmetrics.column_pairs import KSTest, TVComplement
-# from sdmetrics.single_column import PearsonCorrelation
+from sdmetrics.column_pairs import CorrelationSimilarity
 
 
 classifiers = {
@@ -89,16 +92,65 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config):
             'Confusion Matrix (Synthetic)': syn_cm.tolist(),
         }
 
-
-
     return pd.DataFrame(results).T
+
 
 def evaluate_fidelity(real_data, synthetic_data):
     pass
 
 
-def evaluate_correlation(real_data, synthetic_data):
-    pass
+def compute_correlation_matrix(data):
+    """Compute the Pearson correlation matrix."""
+    return data.corr(method='pearson')
+
+
+def compute_pairwise_correlation_error(real_corr, synthetic_corr):
+    """Compute the error rate for pairwise column correlations."""
+    error_matrix = np.abs(real_corr - synthetic_corr)
+    return error_matrix.mean().mean() * 100
+
+
+def compute_improvement(baseline_error, new_model_error):
+    """Compute the percentage improvement."""
+    return ((baseline_error - new_model_error) / baseline_error) * 100
+
+
+def plot_correlation_error(real_corr, synth_corr, cfg: Config):
+    """
+    Generate a heatmap of the absolute differences between correlation matrices 
+    computed on real and synthetic datasets.
+    """
+    error_matrix = np.abs(real_corr - synth_corr)
+    plt.figure(figsize=(10, 8))
+    sns.heatmap(error_matrix, annot=False, cmap='Reds', cbar=True)
+    plt.title(f'Absolute Correlation Difference - {cfg.datagen_method.name} ({cfg.dataset.name})')
+    plt.savefig(f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/correlation_difference.png")
+    plt.close()
+
+
+def evaluate_correlation(real_data, synthetic_data, cfg: Config):
+    results = {}
+    real_corr_matrix = compute_correlation_matrix(real_data)
+    print(real_corr_matrix)
+    synth_corr_matrix = compute_correlation_matrix(synthetic_data)
+    print(synth_corr_matrix)
+
+    # Save correlation matrices separately
+    real_corr_matrix.to_csv(f'{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/real_correlation_matrix.csv', index=False)
+    synth_corr_matrix.to_csv(f'{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/synth_correlation_matrix.csv', index=False)
+
+    error_rate = compute_pairwise_correlation_error(real_corr_matrix, synth_corr_matrix)
+    print(f"Pairwise Column Correlation Error: {error_rate:.2f}%")
+
+    # plot and save correlation error heatmap
+    # plot_correlation_error(real_corr_matrix, synth_corr_matrix, cfg)
+
+    # compute improvement percentage wrt to baseline error (TBD)
+    # baseline_error = 0.0
+    # improvement = compute_improvement(error_rate, baseline_error)
+    # print(f"Improvement: {improvement:.1f}% ↓")
+
+    return error_rate # pd.DataFrame(results, index=['Pairwise-Correlation']).T
 
 
 def evaluate_high_density(real_data, synthetic_data, k=5, percentile=90):
@@ -129,15 +181,15 @@ def run_evaluation(cfg: Config):
     # Run evaluation
     mle_results = evaluate_mle(real_data, synthetic_data, test_data, cfg)
     # fidelity_results = evaluate_fidelity(real_data, synthetic_data)
-    # correlation_results = evaluate_correlation(real_data, synthetic_data)
+    correlation_results = evaluate_correlation(real_data, synthetic_data, cfg)
     # density_results = evaluate_high_density(real_data, synthetic_data)
 
     # Save evaluation results
     mle_results.to_csv(f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/mle.csv", index=True)
 
-    # print("Machine Learning Efficacy (MLE):\n", mle_results)
+    print("Machine Learning Efficacy (MLE):\n", mle_results)
     # print("\nFidelity Evaluation:\n", fidelity_results)
-    # print("\nCorrelation Evaluation:\n", correlation_results)
+    print("\nCorrelation Evaluation:\n", correlation_results)
     # print("\nHigh-Density Evaluation:\n", density_results)
 
 
