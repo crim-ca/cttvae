@@ -7,6 +7,7 @@ import hydra
 from omegaconf import OmegaConf
 from omegaconf import DictConfig as Config
 from scipy.stats import ks_2samp, gaussian_kde, wasserstein_distance
+from scipy.spatial.distance import cdist
 from sklearn.metrics import classification_report, balanced_accuracy_score, roc_auc_score, confusion_matrix
 from sklearn.ensemble import RandomForestClassifier, GradientBoostingClassifier
 from sklearn.linear_model import LogisticRegression
@@ -16,6 +17,13 @@ from xgboost import XGBClassifier
 from lightgbm import LGBMClassifier
 from catboost import CatBoostClassifier
 from sklearn.neighbors import NearestNeighbors
+# import synthcity
+# print("Synthcity installed successfully:", synthcity.__version__)
+
+# from synthcity.plugins import Plugins
+
+# # List available generative models
+# print(Plugins().list())
 
 
 classifiers = {
@@ -88,11 +96,12 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config):
             'Confusion Matrix (Synthetic)': syn_cm.tolist(),
         }
 
-    return pd.DataFrame(results).T
+    mle_results = pd.DataFrame(results).T
+    mle_results.to_csv(f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/mle.csv", index=True)
+    return mle_results
 
 
 def compute_kde(data):
-    # Kernel Density Estimation
     kde_dict = {}
     for col in data.columns:
         kde = gaussian_kde(data[col].dropna())
@@ -147,24 +156,15 @@ def compute_density_error_KST_TVD(real_data, synthetic_data, cfg: Config):
     return np.mean(errors) * 100
 
 
-def compute_correlation_matrix(data):
-    return data.corr(method='pearson')  # Pearson correlation matrix
-
-
 def compute_pairwise_correlation_error(real_corr, synthetic_corr):
     # error rate for pairwise column correlations
     error_matrix = np.abs(real_corr - synthetic_corr)
     return error_matrix.mean().mean() * 100
 
 
-def compute_improvement(baseline_error, new_model_error):
-    return ((baseline_error - new_model_error) / baseline_error) * 100
-
-
 def plot_correlation_error(real_corr, synth_corr, cfg: Config):
     """
-    Plots a heatmap of the absolute differences between correlation matrices 
-    computed on real and synthetic datasets.
+    Absolute differences between correlation matrices of real and synthetic datasets
     """
     error_matrix = np.abs(real_corr - synth_corr)
     plt.figure(figsize=(10, 8))
@@ -174,11 +174,53 @@ def plot_correlation_error(real_corr, synth_corr, cfg: Config):
     plt.close()
 
 
+def plot_feature_distributions(real_data, synthetic_data, cfg: Config):
+    num_cols = real_data.select_dtypes(include=[np.number]).columns
+    cat_cols = real_data.select_dtypes(exclude=[np.number]).columns
+    
+    total_features = len(num_cols) + len(cat_cols)
+    num_cols_per_row = 3
+    num_rows = int(np.ceil(total_features / num_cols_per_row))
+    
+    fig, axes = plt.subplots(nrows=num_rows, ncols=num_cols_per_row, figsize=(15, num_rows * 2))
+    axes = axes.flatten()
+    
+    for i, col in enumerate(num_cols):
+        sns.histplot(real_data[col], label='Real', color='blue', alpha=0.5, kde=True, ax=axes[i])
+        sns.histplot(synthetic_data[col], label=cfg.datagen_method.name, color='red', alpha=0.5, kde=True, ax=axes[i])
+        axes[i].set_title(f"{col}")
+        axes[i].legend()
+    
+    for i, col in enumerate(cat_cols, start=len(num_cols)):
+        real_counts = real_data[col].value_counts(normalize=True)
+        synth_counts = synthetic_data[col].value_counts(normalize=True)
+        categories = set(real_counts.index).union(set(synth_counts.index))
+        real_values = [real_counts.get(cat, 0) for cat in categories]
+        synth_values = [synth_counts.get(cat, 0) for cat in categories]
+        
+        x = np.arange(len(categories))
+        width = 0.4
+        axes[i].bar(x - width/2, real_values, width=width, label='Real', color='blue', alpha=0.7)
+        axes[i].bar(x + width/2, synth_values, width=width, label=cfg.datagen_method.name, color='red', alpha=0.7)
+        axes[i].set_xticks(x)
+        axes[i].set_xticklabels(categories, rotation=45, ha='right')
+        axes[i].set_title(f"{col}")
+        axes[i].legend()
+    
+    # Hide unused subplots
+    for j in range(total_features, len(axes)):
+        fig.delaxes(axes[j])
+    
+    plt.tight_layout()
+    plt.savefig(f'{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/feature_distributions.png')
+    plt.close()
+
+
 def evaluate_correlation(real_data, synthetic_data, cfg: Config):
     results = {}
-    real_corr_matrix = compute_correlation_matrix(real_data)
+    real_corr_matrix = real_data.corr(method='pearson')  # Pearson correlation matrix
     print(real_corr_matrix)
-    synth_corr_matrix = compute_correlation_matrix(synthetic_data)
+    synth_corr_matrix = synthetic_data.corr(method='pearson')
     print(synth_corr_matrix)
 
     # Save correlation matrices separately
@@ -188,33 +230,15 @@ def evaluate_correlation(real_data, synthetic_data, cfg: Config):
     error_rate = compute_pairwise_correlation_error(real_corr_matrix, synth_corr_matrix)
     print(f"Pairwise Column Correlation Error: {error_rate:.2f}%")
 
-    # plot and save correlation error heatmap
     # plot_correlation_error(real_corr_matrix, synth_corr_matrix, cfg)
+    plot_feature_distributions(real_data, synthetic_data, cfg)
 
     # compute improvement percentage wrt to baseline error (TBD)
     # baseline_error = 0.0
-    # improvement = compute_improvement(error_rate, baseline_error)
+    # improvement = ((baseline_error - error_rate) / baseline_error) * 100
     # print(f"Improvement: {improvement:.1f}% ↓")
 
     return error_rate # pd.DataFrame(results, index=['Pairwise-Correlation']).T
-
-
-def evaluate_high_density(real_data, synthetic_data, k=5, percentile=90):
-    real_data = np.array(real_data)
-    synthetic_data = np.array(synthetic_data)
-
-    neigh_real = NearestNeighbors(n_neighbors=k, metric='euclidean').fit(real_data)
-    neigh_syn = NearestNeighbors(n_neighbors=k, metric='euclidean').fit(synthetic_data)
-
-    distances_real, _ = neigh_real.kneighbors(synthetic_data)
-    threshold_real = np.percentile(distances_real[:, -1], percentile)
-    alpha_precision = np.mean(distances_real[:, -1] < threshold_real)
-
-    distances_syn, _ = neigh_syn.kneighbors(real_data)
-    threshold_syn = np.percentile(distances_syn[:, -1], percentile)
-    beta_recall = np.mean(distances_syn[:, -1] < threshold_syn)
-
-    return {'α-Precision': alpha_precision, 'β-Recall': beta_recall}
 
 
 @hydra.main(version_base=None, config_path='../conf', config_name="datagen")
@@ -222,23 +246,6 @@ def run_evaluation(cfg: Config):
     real_data = pd.read_csv(f"{cfg.paths.processed_data_dir}{cfg.dataset.splits.train.path}")
     test_data = pd.read_csv(f"{cfg.paths.processed_data_dir}{cfg.dataset.splits.train.path}")
     synthetic_data = pd.read_csv(f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/{cfg.dataset.synthetic_path}")
-
-    # Split real data into features and target
-    # X_real = real_data.drop(columns=[cfg.dataset.target_column])
-    # y_real = real_data[cfg.dataset.target_column]
-
-    # # Apply SMOTE to generate synthetic data
-    # smote = SMOTE(sampling_strategy="minority", random_state=42)
-    # X_syn, y_syn = smote.fit_resample(X_real, y_real)
-
-    # # Convert synthetic data to DataFrame
-    # synthetic_data = pd.DataFrame(X_syn, columns=X_real.columns)
-    # synthetic_data[cfg.dataset.target_column] = y_syn
-
-    # synthetic_data.to_csv(f"{cfg.paths.synth_data_dir}synthetic_{cfg.dataset.name}.csv", index=False)
-    # real_data = pd.concat([X_real, y_real], axis=1)
-
-    # synthetic_data = pd.read_csv(f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/synthetic_{cfg.dataset.name}.csv") # f"{cfg.paths.processed_data_dir}{cfg.dataset.splits.train.path}") #
 
     # Check if target column exists
     # if cfg.dataset.target_column not in real_data.columns:
@@ -256,20 +263,18 @@ def run_evaluation(cfg: Config):
     test_data.columns = test_data.columns.str.replace(r"[\[\]<>]", "", regex=True)
 
     # Run evaluation
-    # mle_results = evaluate_mle(real_data, synthetic_data, test_data, cfg)
-    # wasserstein_distance = compute_density_error_WD(real_data, synthetic_data, cfg)
-    # kst_tvd_dist = compute_density_error_KST_TVD(real_data, synthetic_data, cfg)
-    # correlation_results = evaluate_correlation(real_data, synthetic_data, cfg)
-    density_results = evaluate_high_density(real_data, synthetic_data, cfg)
+    mle_results = evaluate_mle(real_data, synthetic_data, test_data, cfg)
+    wasserstein_distance = compute_density_error_WD(real_data, synthetic_data, cfg)
+    kst_tvd_dist = compute_density_error_KST_TVD(real_data, synthetic_data, cfg)
+    correlation_results = evaluate_correlation(real_data, synthetic_data, cfg)
+    # density_results = evaluate_high_density(real_data, synthetic_data)
+    # test = compute_high_density(real_data, synthetic_data)
 
-    # Save evaluation results
-    # mle_results.to_csv(f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/mle.csv", index=True)
-
-    # print("Machine Learning Efficacy (MLE):\n", mle_results)
-    # print("\nWasserstein Distance:\n", wasserstein_distance)
-    # print("\nKST/TVD:\n", kst_tvd_dist)
-    # print("\nCorrelation Evaluation:\n", correlation_results)
-    print("\nHigh-Density Evaluation:\n", density_results)
+    print("Machine Learning Efficacy (MLE):\n", mle_results)
+    print("\nWasserstein Distance:\n", wasserstein_distance)
+    print("\nKST/TVD:\n", kst_tvd_dist)
+    print("\nCorrelation Evaluation:\n", correlation_results)
+    # print("\nHigh-Density Evaluation:\n", density_results)
 
 
 if __name__ == "__main__":
