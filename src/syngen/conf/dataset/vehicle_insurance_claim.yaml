@@ -15,3 +15,5 @@ splits:
     path: test_vehicle_insurance_claim.csv
     size: 0.2
     shuffle_seed: 42
+
+synthetic_path: synthetic_vehicle_insurance_claim.csv

@@ -6,9 +6,8 @@ import joblib
 import hydra
 from omegaconf import OmegaConf
 from omegaconf import DictConfig as Config
-from scipy.stats import kstest, ks_2samp
-from scipy.stats import gaussian_kde, wasserstein_distance
-from sklearn.metrics import classification_report, balanced_accuracy_score, roc_auc_score
+from scipy.stats import ks_2samp, gaussian_kde, wasserstein_distance
+from sklearn.metrics import classification_report, balanced_accuracy_score, roc_auc_score, confusion_matrix
 from sklearn.ensemble import RandomForestClassifier, GradientBoostingClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.svm import SVC
@@ -17,8 +16,6 @@ from xgboost import XGBClassifier
 from lightgbm import LGBMClassifier
 from catboost import CatBoostClassifier
 from sklearn.neighbors import NearestNeighbors
-from sklearn.metrics import confusion_matrix, balanced_accuracy_score
-# from imblearn.over_sampling import SMOTE
 
 
 classifiers = {
@@ -203,14 +200,45 @@ def evaluate_correlation(real_data, synthetic_data, cfg: Config):
 
 
 def evaluate_high_density(real_data, synthetic_data, k=5, percentile=90):
-    pass
+    real_data = np.array(real_data)
+    synthetic_data = np.array(synthetic_data)
+
+    neigh_real = NearestNeighbors(n_neighbors=k, metric='euclidean').fit(real_data)
+    neigh_syn = NearestNeighbors(n_neighbors=k, metric='euclidean').fit(synthetic_data)
+
+    distances_real, _ = neigh_real.kneighbors(synthetic_data)
+    threshold_real = np.percentile(distances_real[:, -1], percentile)
+    alpha_precision = np.mean(distances_real[:, -1] < threshold_real)
+
+    distances_syn, _ = neigh_syn.kneighbors(real_data)
+    threshold_syn = np.percentile(distances_syn[:, -1], percentile)
+    beta_recall = np.mean(distances_syn[:, -1] < threshold_syn)
+
+    return {'α-Precision': alpha_precision, 'β-Recall': beta_recall}
 
 
 @hydra.main(version_base=None, config_path='../conf', config_name="datagen")
 def run_evaluation(cfg: Config):
     real_data = pd.read_csv(f"{cfg.paths.processed_data_dir}{cfg.dataset.splits.train.path}")
     test_data = pd.read_csv(f"{cfg.paths.processed_data_dir}{cfg.dataset.splits.train.path}")
-    synthetic_data = pd.read_csv(f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/synthetic_{cfg.dataset.name}.csv")
+    synthetic_data = pd.read_csv(f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/{cfg.dataset.synthetic_path}")
+
+    # Split real data into features and target
+    # X_real = real_data.drop(columns=[cfg.dataset.target_column])
+    # y_real = real_data[cfg.dataset.target_column]
+
+    # # Apply SMOTE to generate synthetic data
+    # smote = SMOTE(sampling_strategy="minority", random_state=42)
+    # X_syn, y_syn = smote.fit_resample(X_real, y_real)
+
+    # # Convert synthetic data to DataFrame
+    # synthetic_data = pd.DataFrame(X_syn, columns=X_real.columns)
+    # synthetic_data[cfg.dataset.target_column] = y_syn
+
+    # synthetic_data.to_csv(f"{cfg.paths.synth_data_dir}synthetic_{cfg.dataset.name}.csv", index=False)
+    # real_data = pd.concat([X_real, y_real], axis=1)
+
+    # synthetic_data = pd.read_csv(f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/synthetic_{cfg.dataset.name}.csv") # f"{cfg.paths.processed_data_dir}{cfg.dataset.splits.train.path}") #
 
     # Check if target column exists
     # if cfg.dataset.target_column not in real_data.columns:
@@ -228,20 +256,20 @@ def run_evaluation(cfg: Config):
     test_data.columns = test_data.columns.str.replace(r"[\[\]<>]", "", regex=True)
 
     # Run evaluation
-    mle_results = evaluate_mle(real_data, synthetic_data, test_data, cfg)
-    wasserstein_distance = compute_density_error_WD(real_data, synthetic_data, cfg)
-    kst_tvd_dist = compute_density_error_KST_TVD(real_data, synthetic_data, cfg)
-    correlation_results = evaluate_correlation(real_data, synthetic_data, cfg)
-    # density_results = evaluate_high_density(real_data, synthetic_data, cfg)
+    # mle_results = evaluate_mle(real_data, synthetic_data, test_data, cfg)
+    # wasserstein_distance = compute_density_error_WD(real_data, synthetic_data, cfg)
+    # kst_tvd_dist = compute_density_error_KST_TVD(real_data, synthetic_data, cfg)
+    # correlation_results = evaluate_correlation(real_data, synthetic_data, cfg)
+    density_results = evaluate_high_density(real_data, synthetic_data, cfg)
 
     # Save evaluation results
-    mle_results.to_csv(f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/mle.csv", index=True)
+    # mle_results.to_csv(f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/mle.csv", index=True)
 
-    print("Machine Learning Efficacy (MLE):\n", mle_results)
-    print("\nWasserstein Distance:\n", wasserstein_distance)
-    print("\nKST/TVD:\n", kst_tvd_dist)
-    print("\nCorrelation Evaluation:\n", correlation_results)
-    # print("\nHigh-Density Evaluation:\n", density_results)
+    # print("Machine Learning Efficacy (MLE):\n", mle_results)
+    # print("\nWasserstein Distance:\n", wasserstein_distance)
+    # print("\nKST/TVD:\n", kst_tvd_dist)
+    # print("\nCorrelation Evaluation:\n", correlation_results)
+    print("\nHigh-Density Evaluation:\n", density_results)
 
 
 if __name__ == "__main__":
