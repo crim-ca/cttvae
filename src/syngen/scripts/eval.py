@@ -38,7 +38,7 @@ classifiers = {
 }
 
 
-def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config):
+def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
     results = {}
     
     X_real = real_data.drop(columns=[cfg.dataset.target_column])
@@ -51,49 +51,84 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config):
     y_test = test_data[cfg.dataset.target_column]
     
     for name, clf in classifiers.items():
-        clf_real = clf.__class__(**clf.get_params())  
-        clf_real.fit(X_real, y_real)
-        joblib.dump(clf_real, f'{cfg.paths.MLE_models_dir}{cfg.datagen_method.name}/{cfg.dataset.name}/{name}_real_model.pkl')
-        real_preds = clf_real.predict(X_test)
-        real_report = classification_report(y_test, real_preds, output_dict=True)
+        balanced_acc_real_arr = np.zeros(n_runs)
+        balanced_acc_syn_arr = np.zeros(n_runs)
+        f1_score_real_class0_arr = np.zeros(n_runs)
+        f1_score_syn_class0_arr = np.zeros(n_runs)
+        f1_score_real_class1_arr = np.zeros(n_runs)
+        f1_score_syn_class1_arr = np.zeros(n_runs)
+        auc_real_arr = np.zeros(n_runs)
+        auc_syn_arr = np.zeros(n_runs)
 
-        clf_syn = clf.__class__(**clf.get_params())  
-        clf_syn.fit(X_syn, y_syn)
-        joblib.dump(clf_syn, f'{cfg.paths.MLE_models_dir}{cfg.datagen_method.name}/{cfg.dataset.name}/{name}_synth_model.pkl')
-        syn_preds = clf_syn.predict(X_test)
-        syn_report = classification_report(y_test, syn_preds, output_dict=True)
+        best_balanced_acc_real = 0
+        best_balanced_acc_syn = 0
 
-        real_cm = confusion_matrix(y_test, real_preds)
-        syn_cm = confusion_matrix(y_test, syn_preds)
+        best_real_cm = None
+        best_syn_cm = None
+        
+        best_real_model = None
+        best_syn_model = None
 
-        balanced_acc_real = balanced_accuracy_score(y_test, real_preds)
-        balanced_acc_syn = balanced_accuracy_score(y_test, syn_preds)
+        # average results over 'n_runs' runs for each model
+        for i in range(n_runs):
+            clf_real = clf.__class__(**clf.get_params())  
+            clf_real.fit(X_real, y_real)
+            real_preds = clf_real.predict(X_test)
+            real_report = classification_report(y_test, real_preds, output_dict=True)
 
-        if len(y_test.unique()) == 2:
-            auc_real = roc_auc_score(y_test, real_preds)
-            auc_syn = roc_auc_score(y_test, syn_preds)
-        else:
-            auc_real = auc_syn = "N/A"
+            clf_syn = clf.__class__(**clf.get_params())  
+            clf_syn.fit(X_syn, y_syn)
+            syn_preds = clf_syn.predict(X_test)
+            syn_report = classification_report(y_test, syn_preds, output_dict=True)
+
+            balanced_acc_real = balanced_accuracy_score(y_test, real_preds)
+            balanced_acc_syn = balanced_accuracy_score(y_test, syn_preds)
+
+            balanced_acc_real_arr[i] = balanced_acc_real
+            balanced_acc_syn_arr[i] = balanced_acc_syn
+
+            if balanced_acc_real > best_balanced_acc_real:
+                best_balanced_acc_real = balanced_acc_real
+                best_real_cm = confusion_matrix(y_test, real_preds)
+                best_real_model = clf_real
+
+            if balanced_acc_syn > best_balanced_acc_syn:
+                best_balanced_acc_syn = balanced_acc_syn
+                best_syn_cm = confusion_matrix(y_test, syn_preds)
+                best_syn_model = clf_syn
+
+            f1_score_real_class0_arr[i] = real_report['0']['f1-score']
+            f1_score_syn_class0_arr[i] = real_report['1']['f1-score']
+            f1_score_real_class1_arr[i] = syn_report['0']['f1-score']
+            f1_score_syn_class1_arr[i] = syn_report['1']['f1-score']
+
+            # if len(y_test.unique()) == 2:
+            auc_real_arr[i] = roc_auc_score(y_test, real_preds)
+            auc_syn_arr[i] = roc_auc_score(y_test, syn_preds)
+
+        # save best models
+        joblib.dump(best_real_model, f'{cfg.paths.MLE_models_dir}{cfg.datagen_method.name}/{cfg.dataset.name}/{name}_best_real_model.pkl')
+        joblib.dump(best_syn_model, f'{cfg.paths.MLE_models_dir}{cfg.datagen_method.name}/{cfg.dataset.name}/{name}_best_synth_model.pkl')
 
         results[name] = {
-            'Balanced Accuracy (Real)': balanced_acc_real,
-            'Balanced Accuracy (Synthetic)': balanced_acc_syn,
-            'Balanced Accuracy Diff': balanced_acc_syn - balanced_acc_real,
+            'Average Balanced Accuracy (Real)': np.mean(balanced_acc_real_arr),
+            'Average Balanced Accuracy (Synthetic)': np.mean(balanced_acc_syn_arr),
+            'Average Balanced Accuracy Diff': np.mean(balanced_acc_syn_arr - balanced_acc_real_arr),
 
-            'F1 Score (Class 0, Real)': real_report['0']['f1-score'],
-            'F1 Score (Class 0, Synthetic)': syn_report['0']['f1-score'],
-            'F1 Score Diff (Class 0)': syn_report['0']['f1-score'] - real_report['0']['f1-score'],
+            'Average F1 Score (Class 0, Real)': np.mean(f1_score_real_class0_arr),
+            'Average F1 Score (Class 0, Synthetic)': np.mean(f1_score_syn_class0_arr),
+            'Average F1 Score Diff (Class 0)': np.mean(f1_score_syn_class0_arr - f1_score_real_class0_arr),
 
-            'F1 Score (Class 1, Real)': real_report['1']['f1-score'],
-            'F1 Score (Class 1, Synthetic)': syn_report['1']['f1-score'],
-            'F1 Score Diff (Class 1)': syn_report['1']['f1-score'] - real_report['1']['f1-score'],
+            'Average F1 Score (Class 1, Real)': np.mean(f1_score_real_class1_arr),
+            'Average F1 Score (Class 1, Synthetic)': np.mean(f1_score_syn_class1_arr),
+            'Average F1 Score Diff (Class 1)': np.mean(f1_score_syn_class1_arr - f1_score_real_class1_arr),
 
-            'AUC-ROC (Real)': auc_real,
-            'AUC-ROC (Synthetic)': auc_syn,
-            'AUC-ROC Diff': auc_syn - auc_real,
+            'Average AUC-ROC (Real)': np.mean(auc_real_arr),
+            'Average AUC-ROC (Synthetic)': np.mean(auc_syn_arr),
+            'Average AUC-ROC Diff': np.mean(auc_syn_arr - auc_real_arr),
 
-            'Confusion Matrix (Real)': real_cm.tolist(),
-            'Confusion Matrix (Synthetic)': syn_cm.tolist(),
+            'Confusion Matrix of Best Model (Real)': best_real_cm.tolist(),
+            'Confusion Matrix of Best Model (Synthetic)': best_syn_cm.tolist(),
         }
 
     mle_results = pd.DataFrame(results).T
@@ -268,7 +303,6 @@ def run_evaluation(cfg: Config):
     kst_tvd_dist = compute_density_error_KST_TVD(real_data, synthetic_data, cfg)
     correlation_results = evaluate_correlation(real_data, synthetic_data, cfg)
     # density_results = evaluate_high_density(real_data, synthetic_data)
-    # test = compute_high_density(real_data, synthetic_data)
 
     print("Machine Learning Efficacy (MLE):\n", mle_results)
     print("\nWasserstein Distance:\n", wasserstein_distance)
