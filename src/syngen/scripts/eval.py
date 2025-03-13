@@ -176,19 +176,20 @@ def compute_density_error_KST_TVD(real_data, synthetic_data, cfg: Config):
     Column-wise density estimation error using Kolmogorov-SirnovTest (KST) for numerical
     columns and the Total Variation Distance (TVD) for categorical columns.
     """
-    errors = []
-    for col in real_data.columns:
-        if np.issubdtype(real_data[col].dtype, np.number):  # Numeric columns --> TODO: check for categorical cols encoded as int
+    errors_kst = []
+    errors_tvd = []
+    for col in synthetic_data.columns:
+        if str(col).startswith("num"):  # Numeric columns
             error = ks_2samp(real_data[col], synthetic_data[col]).statistic
+            errors_kst.append(error)
         else:
             real_counts = real_data[col].value_counts(normalize=True)
             synth_counts = synthetic_data[col].value_counts(normalize=True)
             all_categories = set(real_counts.index).union(set(synth_counts.index))
-            tvd = 0.5 * sum(abs(real_counts.get(cat, 0) - synth_counts.get(cat, 0)) for cat in all_categories)
-            error = tvd
-        errors.append(error)
+            error = 0.5 * sum(abs(real_counts.get(cat, 0) - synth_counts.get(cat, 0)) for cat in all_categories)
+            errors_tvd.append(error)
 
-    return np.mean(errors) * 100
+    return {'KST average (numerical columns)': np.mean(errors_kst) * 100, 'TVD average (categorical columns)': np.mean(errors_tvd) * 100}
 
 
 def compute_pairwise_correlation_error(real_corr, synthetic_corr):
@@ -282,6 +283,8 @@ def run_evaluation(cfg: Config):
     test_data = pd.read_csv(f"{cfg.paths.processed_data_dir}{cfg.dataset.splits.train.path}")
     synthetic_data = pd.read_csv(f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/{cfg.dataset.synthetic_path}")
 
+    # print(real_data.info())
+
     # Check if target column exists
     # if cfg.dataset.target_column not in real_data.columns:
     #     raise KeyError(f"Target column '{cfg.dataset.target_column}' not found in 'real_data' columns: {real_data.columns}")
@@ -298,16 +301,16 @@ def run_evaluation(cfg: Config):
     test_data.columns = test_data.columns.str.replace(r"[\[\]<>]", "", regex=True)
 
     # Run evaluation
-    mle_results = evaluate_mle(real_data, synthetic_data, test_data, cfg)
-    wasserstein_distance = compute_density_error_WD(real_data, synthetic_data, cfg)
+    # mle_results = evaluate_mle(real_data, synthetic_data, test_data, cfg)
+    # wasserstein_distance = compute_density_error_WD(real_data, synthetic_data, cfg)
     kst_tvd_dist = compute_density_error_KST_TVD(real_data, synthetic_data, cfg)
-    correlation_results = evaluate_correlation(real_data, synthetic_data, cfg)
+    # correlation_results = evaluate_correlation(real_data, synthetic_data, cfg)
     # density_results = evaluate_high_density(real_data, synthetic_data)
 
-    print("Machine Learning Efficacy (MLE):\n", mle_results)
-    print("\nWasserstein Distance:\n", wasserstein_distance)
+    # print("Machine Learning Efficacy (MLE):\n", mle_results)
+    # print("\nWasserstein Distance:\n", wasserstein_distance)
     print("\nKST/TVD:\n", kst_tvd_dist)
-    print("\nCorrelation Evaluation:\n", correlation_results)
+    # print("\nCorrelation Evaluation:\n", correlation_results)
     # print("\nHigh-Density Evaluation:\n", density_results)
 
 
