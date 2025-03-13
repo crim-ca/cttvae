@@ -189,7 +189,10 @@ def compute_density_error_KST_TVD(real_data, synthetic_data, cfg: Config):
             error = 0.5 * sum(abs(real_counts.get(cat, 0) - synth_counts.get(cat, 0)) for cat in all_categories)
             errors_tvd.append(error)
 
-    return {'KST average (numerical columns)': np.mean(errors_kst) * 100, 'TVD average (categorical columns)': np.mean(errors_tvd) * 100}
+    avg_error_kst = np.mean(errors_kst) * 100
+    avg_error_tvd = np.mean(errors_tvd) * 100
+    avg_error_both = (np.sum(errors_kst) + np.sum(errors_tvd)) / (len(errors_kst) + len(errors_tvd)) * 100
+    return {'KST average (numerical columns)': avg_error_kst, 'TVD average (categorical columns)': avg_error_tvd, 'Average both': avg_error_both}
 
 
 def compute_pairwise_correlation_error(real_corr, synthetic_corr):
