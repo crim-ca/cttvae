@@ -132,7 +132,7 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
         }
 
     mle_results = pd.DataFrame(results).T
-    mle_results.to_csv(f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/mle.csv", index=True)
+    mle_results.to_csv(f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/mle_score.csv", index=True)
     return mle_results
 
 
@@ -288,7 +288,6 @@ def plot_feature_distributions(real_data, synthetic_data, cfg: Config):
 
 
 def evaluate_correlation(real_data, synthetic_data, cfg: Config):
-    results = {}
     real_corr_matrix = real_data.corr(method='pearson')  # Pearson correlation matrix
     print(real_corr_matrix)
     synth_corr_matrix = synthetic_data.corr(method='pearson')
@@ -301,7 +300,7 @@ def evaluate_correlation(real_data, synthetic_data, cfg: Config):
     error_rate = compute_pairwise_correlation_error(real_corr_matrix, synth_corr_matrix)
     print(f"Pairwise Column Correlation Error: {error_rate:.2f}%")
 
-    # plot_correlation_error(real_corr_matrix, synth_corr_matrix, cfg)
+    plot_correlation_error(real_corr_matrix, synth_corr_matrix, cfg)
     plot_feature_distributions(real_data, synthetic_data, cfg)
 
     # compute improvement percentage wrt to baseline error (TBD)
@@ -309,7 +308,7 @@ def evaluate_correlation(real_data, synthetic_data, cfg: Config):
     # improvement = ((baseline_error - error_rate) / baseline_error) * 100
     # print(f"Improvement: {improvement:.1f}% ↓")
 
-    return error_rate # pd.DataFrame(results, index=['Pairwise-Correlation']).T
+    return error_rate
 
 
 def compute_high_density(real_data, synthetic_data, cfg: Config):
