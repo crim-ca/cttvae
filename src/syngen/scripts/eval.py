@@ -202,6 +202,7 @@ def compute_density_error_WD_JSD(real_data, synthetic_data, cfg: Config):
 
     return {'WD average (numerical columns)': avg_error_wd, 'JSD average (categorical columns)': avg_error_jsd, 'Average both': avg_error_both}
 
+
 def compute_density_error_KST_TVD(real_data, synthetic_data, cfg: Config):
     """
     Column-wise density estimation error using Kolmogorov-SirnovTest (KST) for numerical
