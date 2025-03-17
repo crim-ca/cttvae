@@ -38,6 +38,9 @@ classifiers = {
 }
 
 
+# ------------------ UTILITY EVALUATION FUNCTIONS ------------------ #
+
+
 def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
     results = {}
     
@@ -134,6 +137,9 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
     mle_results = pd.DataFrame(results).T
     mle_results.to_csv(f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/mle_score.csv", index=True)
     return mle_results
+
+
+# ------------------ FIDELITY EVALUATION FUNCTIONS ------------------ #
 
 
 def compute_kde(data):
