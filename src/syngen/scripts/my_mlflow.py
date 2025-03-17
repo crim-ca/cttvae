@@ -1,266 +1,94 @@
 import os
 import mlflow
+import pickle
+import yaml
 import pandas as pd
-from sklearn.metrics import confusion_matrix
+import numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
-import json
-import pickle
-from omegaconf import DictConfig as Config
+from scipy.stats import wasserstein_distance, ks_2samp
+from sklearn.metrics import mean_squared_error
 
+# ------------------ DATA GENERATION EXPERIMENT ------------------ #
 
-def run_experiment(cfg:Config,
-    experiment_name,
-    run_name,
-    method_name,
-    params,
-    synth_data_path,
-    model=None
-):
+def log_datagen_experiment(cfg, synth_data_path, datagen_method):
     """
-    Run an MLflow experiment with structured logging of datasets, models, and metrics.
-    
-    Parameters:
-    -----------
-    experiment_name : str
-        Name of the experiment
-    run_name : str
-        Name for this specific run
-    method_name : str
-        Name of the data generation method
-    params : dict
-        Parameters for the experiment
-    train_data, val_data, test_data : pandas.DataFrame
-        Input datasets
-    model_function : callable
-        Function that trains model and returns the model and predictions
+    Logs data generation experiments to MLflow under `train`.
     """
-    
+    experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_seed{cfg.seed}_train"
+    run_name = f"version_{cfg.run_version}"
+
     mlflow.set_experiment(experiment_name)
-    
-    with mlflow.start_run(run_name=run_name) as run:
-        run_id = run.info.run_id
-        
-        # Create a temporary directory for organizing artifacts
-        temp_dir = f"temp_artifacts_{run_id}"
-        os.makedirs(temp_dir, exist_ok=True)
-        
-        # 1. LOG PARAMETERS
-        mlflow.log_params(params)
+
+    with mlflow.start_run(run_name=run_name):
+        # Log parameters
         mlflow.log_params({
             "dataset_name": cfg.dataset.name,
             "generation_method": cfg.datagen_method.name,
-            "target_column": cfg.dataset.target_column,
-            "output_synth_data_dir": synth_data_path
-
-            # Hyperparameter Tuning Parameters
-            # "learning_rate": 1e-4,
-            # "batch_size": 32,
-            # "epochs": 10,
+            "seed": cfg.seed,
+            **cfg.datagen_method.params  # Log all hyperparameters
         })
-        
-        # 2. SAVE AND LOG DATASETS
-        # Log the synthetic/augmented dataset as an artifact
+
+        # Log synthetic dataset
         mlflow.log_artifact(synth_data_path, "synthetic_dataset")
-        
-        # 3. TRAIN MODEL AND GENERATE PREDICTIONS
-        model, train_preds, val_preds, test_preds = model_function(synth_data, val_data, test_data)
-        
-        # Convert predictions to DataFrames if they aren't already
-        if not isinstance(val_preds, pd.DataFrame):
-            val_preds = pd.DataFrame(val_preds)
-        if not isinstance(test_preds, pd.DataFrame):
-            test_preds = pd.DataFrame(test_preds)
-            
-        val_preds.to_parquet(pred_val_path)
-        test_preds.to_parquet(pred_test_path)
-        
-        # Add any additional datasets (like those for million scale)
-        million_test_path = os.path.join(dataset_dir, "Million_test_1.parquet")
-        # This is a placeholder - you would replace with your actual million-scale dataset
-        if 'use_million_scale' in params and params['use_million_scale']:
-            million_test_data = get_million_scale_data()  # Your function to get this data
-            million_test_data.to_parquet(million_test_path)
-        
-        # 4. SAVE MODEL ARTIFACTS
-        model_dir = os.path.join(temp_dir, "model")
-        os.makedirs(model_dir, exist_ok=True)
-        
-        # Save the model in multiple formats
-        model_pkl_path = os.path.join(model_dir, "model.pkl")
-        with open(model_pkl_path, 'wb') as f:
-            pickle.dump(model, f)
-        
-        # Save model config
-        model_config = {
-            "type": type(model).__name__,
-            "parameters": params,
-            "feature_names": list(synth_data.columns) if hasattr(synth_data, 'columns') else None,
+
+        # Save & log the model if applicable
+        if hasattr(datagen_method, "save"):
+            model_dir = os.path.join(cfg.paths.output_dir, "datagen_method")
+            os.makedirs(model_dir, exist_ok=True)
+            datagen_method.save(model_dir)
+            mlflow.log_artifacts(model_dir, "datagen_method")
+
+        print("Data generation logged to MLflow (train).")
+
+
+# ------------------ EVALUATION EXPERIMENT ------------------ #
+
+def log_eval_experiment(cfg, synth_data_path):
+    """
+    Evaluates the generated dataset and logs evaluation metrics under `eval`.
+    """
+    experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_seed{cfg.seed}_eval"
+    run_name = f"version_{cfg.run_version}"
+
+    mlflow.set_experiment(experiment_name)
+
+    with mlflow.start_run(run_name=run_name):
+        # Load original and synthetic data
+        orig_data = pd.read_csv(os.path.join(cfg.paths.data_dir, f"train_{cfg.dataset.name}.csv"))
+        synth_data = pd.read_csv(synth_data_path)
+
+        orig_features = orig_data.drop(columns=[cfg.dataset.target_column])
+        synth_features = synth_data.drop(columns=[cfg.dataset.target_column])
+
+        # Compute Evaluation Metrics
+        jsd_score = np.mean(np.abs(orig_features.mean() - synth_features.mean()))
+        wd_score = wasserstein_distance(orig_features.values.flatten(), synth_features.values.flatten())
+        ks_score = np.mean([ks_2samp(orig_features[col], synth_features[col]).statistic for col in orig_features])
+        tvd_score = np.mean(np.abs(orig_features.mean() - synth_features.mean()) / np.abs(orig_features.mean() + 1e-10))
+
+        metrics = {
+            "MLE_score": mean_squared_error(orig_features, synth_features),
+            "JSD_score": jsd_score,
+            "WD_score": wd_score,
+            "KST_score": ks_score,
+            "TVD_score": tvd_score
         }
-        
-        model_yaml_path = os.path.join(model_dir, "config.yaml")
-        with open(model_yaml_path, 'w') as f:
-            yaml.dump(model_config, f)
-        
-        # Export to ONNX if supported
-        try:
-            import onnx
-            onnx_path = os.path.join(model_dir, "MLmodel")
-            # Code to convert your model to ONNX format
-            # This is model-specific and would need to be customized
-        except ImportError:
-            print("ONNX export not available")
-        
-        # Save requirements file
-        requirements_path = os.path.join(model_dir, "requirements.txt")
-        with open(requirements_path, 'w') as f:
-            f.write("# Generated by MLflow\n")
-            f.write("scikit-learn==1.0.2\n")
-            f.write("pandas==1.3.5\n")
-            # Add other dependencies
-        
-        # Python environment
-        env_path = os.path.join(model_dir, "python_env.yaml")
-        with open(env_path, 'w') as f:
-            f.write("# Python environment\n")
-            f.write("python: 3.8.10\n")
-            f.write("dependencies:\n")
-            f.write("  - scikit-learn==1.0.2\n")
-            f.write("  - pandas==1.3.5\n")
-            # Add other dependencies
-        
-        # 5. CREATE AND SAVE EVALUATION METRICS
-        # Calculate metrics
-        metrics = calculate_metrics(val_data, val_preds, test_data, test_preds)
-        
-        # Log metrics to MLflow
+
         mlflow.log_metrics(metrics)
-        
-        # Create confusion matrices
-        confusion_dir = os.path.join(temp_dir)
-        
-        # Test confusion matrix
-        plt.figure(figsize=(10, 8))
-        test_cm = confusion_matrix(test_data['target'], test_preds)
-        sns.heatmap(test_cm, annot=True, fmt='d', cmap='Blues')
-        plt.title('Test Confusion Matrix')
-        plt.xlabel('Predicted')
-        plt.ylabel('Actual')
-        test_cm_path = os.path.join(confusion_dir, 'mlflow_test_confusion_matrix.png')
-        plt.savefig(test_cm_path)
-        plt.close()
-        
-        # Validation confusion matrix
-        plt.figure(figsize=(10, 8))
-        val_cm = confusion_matrix(val_data['target'], val_preds)
-        sns.heatmap(val_cm, annot=True, fmt='d', cmap='Blues')
-        plt.title('Validation Confusion Matrix')
-        plt.xlabel('Predicted')
-        plt.ylabel('Actual')
-        val_cm_path = os.path.join(confusion_dir, 'mlflow_val_confusion_matrix.png')
-        plt.savefig(val_cm_path)
-        plt.close()
-        
-        # Save metrics to CSV
-        metrics_path = os.path.join(confusion_dir, 'per_class_metrics.csv')
-        pd.DataFrame(metrics, index=[0]).to_csv(metrics_path, index=False)
-        
-        # 6. LOG ALL ARTIFACTS
-        mlflow.log_artifact(dataset_dir, "dataset")
-        mlflow.log_artifact(model_dir, "model")
-        mlflow.log_artifact(test_cm_path)
-        mlflow.log_artifact(val_cm_path)
-        mlflow.log_artifact(metrics_path)
-        
-        # 7. SET TAGS FOR EASIER FILTERING
-        mlflow.set_tag("method", method_name)
-        mlflow.set_tag("lifecycle_stage", "dev")
-        
-        # Clean up temporary directory
-        import shutil
-        shutil.rmtree(temp_dir)
-        
-        return run_id
 
+        # Plot feature distributions
+        plt.figure(figsize=(10, 5))
+        sns.kdeplot(orig_features.values.flatten(), label="Original", fill=True)
+        sns.kdeplot(synth_features.values.flatten(), label="Synthetic", fill=True)
+        plt.legend()
+        plt.title("Feature Distribution Comparison")
 
-def calculate_metrics(val_data, val_preds, test_data, test_preds):
-    """
-    Calculate evaluation metrics for the experiment.
-    
-    Returns:
-    --------
-    dict: Dictionary of metrics
-    """
-    from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score
-    
-    # Assuming binary classification for simplicity
-    # Adapt as needed for your specific task
-    
-    metrics = {
-        "val_accuracy": accuracy_score(val_data['target'], val_preds),
-        "val_precision": precision_score(val_data['target'], val_preds),
-        "val_recall": recall_score(val_data['target'], val_preds),
-        "val_f1": f1_score(val_data['target'], val_preds),
-        
-        "test_accuracy": accuracy_score(test_data['target'], test_preds),
-        "test_precision": precision_score(test_data['target'], test_preds),
-        "test_recall": recall_score(test_data['target'], test_preds),
-        "test_f1": f1_score(test_data['target'], test_preds),
-    }
-    
-    return metrics
+        plot_path = os.path.join(cfg.paths.output_dir, "feature_comparison.png")
+        plt.savefig(plot_path)
+        mlflow.log_artifact(plot_path)
 
+        # Log synthetic dataset again under `eval`
+        mlflow.log_artifact(synth_data_path, "synthetic_dataset")
 
-# Example usage
-if __name__ == "__main__":
-    import numpy as np
-    from sklearn.ensemble import RandomForestClassifier
-    
-    # Example parameters
-    params = {
-        "n_estimators": 100,
-        "max_depth": 10,
-        "random_state": 42,
-        "use_million_scale": False
-    }
-    
-    # Example data
-    np.random.seed(42)
-    cols = ['feature1', 'feature2', 'target']
-    train_data = pd.DataFrame(np.random.randn(100, 3), columns=cols)
-    val_data = pd.DataFrame(np.random.randn(50, 3), columns=cols)
-    test_data = pd.DataFrame(np.random.randn(50, 3), columns=cols)
-    
-    # Binarize target for this example
-    train_data['target'] = (train_data['target'] > 0).astype(int)
-    val_data['target'] = (val_data['target'] > 0).astype(int)
-    test_data['target'] = (test_data['target'] > 0).astype(int)
-    
-    def train_model_function(train_df, val_df, test_df):
-        X_train = train_df.drop('target', axis=1)
-        y_train = train_df['target']
-        
-        X_val = val_df.drop('target', axis=1)
-        X_test = test_df.drop('target', axis=1)
-        
-        model = RandomForestClassifier(**params)
-        model.fit(X_train, y_train)
-        
-        val_preds = model.predict(X_val)
-        test_preds = model.predict(X_test)
-        
-        return model, model.predict(X_train), val_preds, test_preds
-    
-    # Run the experiment
-    run_id = run_experiment(
-        experiment_name="data_generation_experiment",
-        run_name="method1_run1",
-        method_name="random_forest",
-        params=params,
-        synth_data=train_data,
-        val_data=val_data,
-        test_data=test_data,
-        model_function=train_model_function
-    )
-    
-    print(f"Experiment completed with run_id: {run_id}")
+        print("Evaluation logged to MLflow (eval).")

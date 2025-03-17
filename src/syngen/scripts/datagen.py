@@ -13,6 +13,7 @@ from collections import Counter
 # sys.path.append(str(Path(__file__).parent.parent.parent))
 sys.path.insert(1, '/home/devicmi/projets/syngen/syngen01/src/')
 from syngen.models.datagen_methods import *
+from my_mlflow import *
 
 
 _log = logging.getLogger(__name__)
@@ -70,7 +71,13 @@ def datagen(cfg:Config) -> None:
     model_file_path = ""
     config_path = ""
 
+    # Call MLflow logging function
+    log_datagen_experiment(cfg, synth_data_path, datagen_method)
+
     _log.info(f"Synthetic data produced by '{cfg.datagen_method.name}' saved to: {synth_data_path}")
+
+    # Log Evaluation Experiment (eval)
+    log_eval_experiment(cfg, synth_data_path)
 
     # Log the synthetic/augmented dataset and model to MLflow
     with mlflow.start_run():
