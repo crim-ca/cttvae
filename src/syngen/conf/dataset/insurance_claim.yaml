@@ -16,4 +16,4 @@ splits:
     size: 0.2
     shuffle_seed: 42
 
-
+synthetic_path: synthetic_insurance_claim.csv

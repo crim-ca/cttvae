@@ -17,3 +17,5 @@ splits:
     path: test_creditcard.csv
     size: 0.2
     shuffle_seed: 42
+
+synthetic_path: synthetic_creditcard.csv

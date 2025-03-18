@@ -3,7 +3,7 @@ requires = ["setuptools", "setuptools-scm"]
 build-backend = "setuptools.build_meta"
 
 [project]
-requires-python = ">=3.13"
+requires-python = ">=3.11"
 name = "syngen"
 readme = "README.md"
 dynamic = ["version"]
@@ -43,16 +43,6 @@ quote-style = "double"
 indent-style = "space"
 skip-magic-trailing-comma = false
 line-ending = "auto"
-
-[project.entry-points."kedro.hooks"]
-
-[tool.kedro]
-package_name = "syngen"
-project_name = "syngen"
-kedro_init_version = "0.19.11"
-tools = "['Linting', 'Testing', 'Custom Logging', 'Documentation', 'Data Structure', 'PySpark', 'Kedro Viz']"
-example_pipeline = "True"
-source_dir = "src"
 
 [tool.pytest.ini_options]
 addopts = """
