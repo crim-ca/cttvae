@@ -7,7 +7,7 @@ import hydra
 from omegaconf import OmegaConf
 from omegaconf import DictConfig as Config
 from scipy.stats import ks_2samp, gaussian_kde, wasserstein_distance, entropy
-from scipy.spatial.distance import cdist
+from scipy.spatial.distance import cdist, jensenshannon
 from sklearn.metrics import classification_report, balanced_accuracy_score, roc_auc_score, confusion_matrix
 from sklearn.ensemble import RandomForestClassifier, GradientBoostingClassifier
 from sklearn.linear_model import LogisticRegression
@@ -101,8 +101,8 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
                 best_syn_model = clf_syn
 
             f1_score_real_class0_arr[i] = real_report['0']['f1-score']
-            f1_score_syn_class0_arr[i] = real_report['1']['f1-score']
-            f1_score_real_class1_arr[i] = syn_report['0']['f1-score']
+            f1_score_real_class1_arr[i] = real_report['1']['f1-score']
+            f1_score_syn_class0_arr[i] = syn_report['0']['f1-score']
             f1_score_syn_class1_arr[i] = syn_report['1']['f1-score']
 
             # if len(y_test.unique()) == 2:
@@ -142,12 +142,12 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
 # ------------------ FIDELITY EVALUATION FUNCTIONS ------------------ #
 
 
-def compute_kde(data):
-    kde_dict = {}
-    for col in data.columns:
-        kde = gaussian_kde(data[col].dropna())
-        kde_dict[col] = kde
-    return kde_dict
+# def compute_kde(data):
+#     kde_dict = {}
+#     for col in data.columns:
+#         kde = gaussian_kde(data[col].dropna())
+#         kde_dict[col] = kde
+#     return kde_dict
 
 
 def compute_jsd(p, q):
@@ -162,45 +162,31 @@ def compute_jsd(p, q):
     return 0.5 * (entropy(p, m) + entropy(q, m))
 
 
-def compute_density_error_WD_JSD(real_data, synthetic_data, cfg: Config):
+def compute_density_error_WD_JSD(real_data, synthetic_data):
     """
     Compute column-wise density estimation error using Wasserstein Distance (WD) for numerical
     columns and the Jensen-Shannon Divergence (JSD) for categorical columns.
     """
     errors_wd = []
     errors_jsd = []
-
-    real_kde_dict = compute_kde(real_data)
-    synth_kde_dict = compute_kde(synthetic_data)
     
     for col in synthetic_data.columns:
         if str(col).startswith("num"):  # Numeric columns
-            real_kde = real_kde_dict[col]
-            synth_kde = synth_kde_dict[col]
-        
-            # Generate sample points based on the combined range
-            min_val = min(real_data[col].min(), synthetic_data[col].min())
-            max_val = max(real_data[col].max(), synthetic_data[col].max())
-
-            sample_points = np.linspace(min_val, max_val, 100)
-
-            real_density = real_kde(sample_points)
-            synth_density = synth_kde(sample_points)
-
             # Wasserstein distance as the density estimation error
-            error = wasserstein_distance(real_density, synth_density)
+            error = wasserstein_distance(real_data[col], synthetic_data[col])
             errors_wd.append(error)
 
         else:
-            real_counts = real_data[col].value_counts(normalize=True)
-            synth_counts = synthetic_data[col].value_counts(normalize=True)
+            real_counts = real_data[col].value_counts(normalize=False)
+            synth_counts = synthetic_data[col].value_counts(normalize=False)
 
             all_categories = set(real_counts.index).union(set(synth_counts.index))
             real_probs = np.array([real_counts.get(cat, 0) for cat in all_categories])
             synth_probs = np.array([synth_counts.get(cat, 0) for cat in all_categories])
 
-            js_div = compute_jsd(real_probs, synth_probs)
-            errors_jsd.append(js_div)
+            # error = compute_jsd(real_data[col], synthetic_data[col])
+            error = jensenshannon(real_probs, synth_probs) ** 2
+            errors_jsd.append(error)
 
     avg_error_wd = np.mean(errors_wd) * 100
     avg_error_jsd = np.mean(errors_jsd) * 100
@@ -209,7 +195,7 @@ def compute_density_error_WD_JSD(real_data, synthetic_data, cfg: Config):
     return {'WD average (numerical columns)': avg_error_wd, 'JSD average (categorical columns)': avg_error_jsd, 'Average both': avg_error_both}
 
 
-def compute_density_error_KST_TVD(real_data, synthetic_data, cfg: Config):
+def compute_density_error_KST_TVD(real_data, synthetic_data):
     """
     Column-wise density estimation error using Kolmogorov-SirnovTest (KST) for numerical
     columns and the Total Variation Distance (TVD) for categorical columns.
@@ -295,10 +281,9 @@ def plot_feature_distributions(real_data, synthetic_data, cfg: Config):
 
 
 def evaluate_correlation(real_data, synthetic_data, cfg: Config):
-    real_corr_matrix = real_data.corr(method='pearson')  # Pearson correlation matrix
-    print(real_corr_matrix)
-    synth_corr_matrix = synthetic_data.corr(method='pearson')
-    print(synth_corr_matrix)
+    num_cols = ["num__" + col for col in cfg.dataset.preprocess.num_columns]  # add prefix
+    real_corr_matrix = real_data[num_cols].corr(method='pearson')  # Pearson correlation matrix
+    synth_corr_matrix = synthetic_data[num_cols].corr(method='pearson')
 
     # Save correlation matrices separately
     real_corr_matrix.to_csv(f'{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/real_correlation_matrix.csv', index=False)
@@ -330,7 +315,7 @@ def compute_high_density(real_data, synthetic_data, cfg: Config):
 @hydra.main(version_base=None, config_path='../conf', config_name="datagen")
 def run_evaluation(cfg: Config):
     real_data = pd.read_csv(f"{cfg.paths.processed_data_dir}{cfg.dataset.splits.train.path}")
-    test_data = pd.read_csv(f"{cfg.paths.processed_data_dir}{cfg.dataset.splits.train.path}")
+    test_data = pd.read_csv(f"{cfg.paths.processed_data_dir}{cfg.dataset.splits.test.path}")
     synthetic_data = pd.read_csv(f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/{cfg.dataset.synthetic_path}")
 
     # Check if target column exists
@@ -350,8 +335,8 @@ def run_evaluation(cfg: Config):
 
     # Run evaluation
     mle_results = evaluate_mle(real_data, synthetic_data, test_data, cfg)
-    wd_jsd = compute_density_error_WD_JSD(real_data, synthetic_data, cfg)
-    kst_tvd_dist = compute_density_error_KST_TVD(real_data, synthetic_data, cfg)
+    wd_jsd = compute_density_error_WD_JSD(real_data, synthetic_data)
+    kst_tvd_dist = compute_density_error_KST_TVD(real_data, synthetic_data)
     correlation_results = evaluate_correlation(real_data, synthetic_data, cfg)
     # density_results = evaluate_high_density(real_data, synthetic_data)
 

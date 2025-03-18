@@ -42,6 +42,8 @@ update: ## Update the conda environment
 lockfile: ## Generate a conda environment lock file (for reproducibility)
 	mamba env export --no-builds | head -n -1 > environment.lock.yml
 
+create_env: ## Create a new Conda environment 
+	mamba env create -f environment.yml
 
 #########################################
 # Documentation commands
