@@ -2,21 +2,30 @@ import os
 import mlflow
 import re
 import logging
+from omegaconf import OmegaConf
 from omegaconf import DictConfig as Config
+
 
 _log = logging.getLogger(__name__)
 
 
-MLFLOW_SERVER_URL = "http://syngen.uwsgi.crim.ca/"
-MLFLOW_TRACKING_USERNAME = "syngen"
-MLFLOW_TRACKING_PASSWORD = "calcium"
+# avoid leaking sensitive info
+credentials_path = "src/syngen/local/credentials.yml"
+if os.path.exists(credentials_path):
+    credentials = OmegaConf.load(credentials_path)
+    MLFLOW_SERVER_URL = credentials.mlflow.server_url
+    MLFLOW_TRACKING_USERNAME = credentials.mlflow.user
+    MLFLOW_TRACKING_PASSWORD = credentials.mlflow.password
+else:
+    raise FileNotFoundError(f"Credentials file not found: {credentials_path}")
+
 
 mlflow.set_tracking_uri(MLFLOW_SERVER_URL)
 mlflow.set_registry_uri(MLFLOW_SERVER_URL)
 
 # Set authentication via environment variables
-os.environ["MLFLOW_TRACKING_USERNAME"] = "syngen"
-os.environ["MLFLOW_TRACKING_PASSWORD"] = "calcium"
+os.environ["MLFLOW_TRACKING_USERNAME"] = MLFLOW_TRACKING_USERNAME
+os.environ["MLFLOW_TRACKING_PASSWORD"] = MLFLOW_TRACKING_PASSWORD
 
 # Initialize MLflow Client
 client = mlflow.MlflowClient()
