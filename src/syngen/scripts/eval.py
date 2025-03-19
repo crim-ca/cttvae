@@ -354,6 +354,7 @@ def run_evaluation(cfg: Config):
 
     # Run evaluation
     mle_results = evaluate_mle(real_data, synthetic_data, test_data, cfg)
+    mle_results.to_csv(f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/mle_score.csv", index=True)
     _log.info(f"MLE scores calculated")
 
     avg_wd, avg_jsd, avg_wd_jsd = compute_density_error_WD_JSD(real_data, synthetic_data)
@@ -383,6 +384,7 @@ def run_evaluation(cfg: Config):
         ft_distr_path=ft_distr_path
         )
     _log.info(f"Eval metrics saved to MLflow server.")
+
 
 if __name__ == "__main__":
     run_evaluation()

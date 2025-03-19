@@ -86,8 +86,6 @@ def transform_VIC(df: pd.DataFrame, cfg: Config) -> pd.DataFrame:
     return df
 
 
-
-
 def split_dataset(df: pd.DataFrame, cfg: Config, test_size=0.2, random_state=42) -> Tuple[pd.DataFrame, pd.DataFrame]:
     X = df.drop(columns=[cfg.dataset.target_column])
     y = df[cfg.dataset.target_column]
@@ -118,6 +116,7 @@ def preprocess_data(cfg:Config) -> None:
 
     train_data.to_csv(cfg.paths.processed_data_dir + cfg.dataset.splits.train.path, index=False)
     test_data.to_csv(cfg.paths.processed_data_dir + cfg.dataset.splits.test.path, index=False)
+
 
 if __name__ == "__main__":
     preprocess_data()

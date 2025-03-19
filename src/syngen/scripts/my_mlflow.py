@@ -97,17 +97,18 @@ def log_training_experiment(cfg:Config, datagen_method):
 
 # ------------------ EVALUATION EXPERIMENT ------------------ #
 
-def log_dataframe(df, temp_dir, file_name):
-    """
-    Logs a Pandas DataFrame to MLflow as an artifact.
-    """
-    os.makedirs(temp_dir, exist_ok=True)
-
-    file_path = os.path.join(temp_dir, file_name)
-    df.to_csv(file_path, index=False)
-
-    mlflow.log_artifact(file_path)
+def log_artifact_with_info(file_path, description):
+    if os.path.exists(file_path):
+        mlflow.log_artifact(file_path)
+        _log.info(f"{description} saved to MLflow artifacts.")
+    else:
+        _log.warning(f"File not found: {file_path}. Skipping artifact logging.")
     
+
+def log_csv(file_dir, file_name, description):
+    file_path = os.path.join(file_dir, file_name)
+    log_artifact_with_info(file_path, description)
+
 
 def log_eval_experiment(cfg:Config, mle_results, avg_wd, avg_jsd, avg_wd_jsd, avg_kst, avg_tvd, avg_kst_tvd, corr_results, matrix_path, ft_distr_path):
     experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_seed{cfg.seed}_eval"
@@ -155,38 +156,21 @@ def log_eval_experiment(cfg:Config, mle_results, avg_wd, avg_jsd, avg_wd_jsd, av
 
     with mlflow.start_run(experiment_id=experiment_id, run_name=run_name):
 
-        # log original train dataset
-        train_dir = f"{cfg.paths.processed_data_dir}"
-        train_filename = f"{cfg.dataset.splits.train.path}"
-        train_file_path = os.path.join(train_dir, train_filename)
-        mlflow.log_artifact(train_file_path)
-        _log.info(f"Original train data saved to: {train_file_path}")
-
-        # log original test dataset
-        test_dir = f"{cfg.paths.processed_data_dir}"
-        test_filename = f"{cfg.dataset.splits.test.path}"
-        test_file_path = os.path.join(test_dir, test_filename)
-        mlflow.log_artifact(test_file_path)
-        _log.info(f"Original test data saved to: {test_file_path}")
+        # log original train and test datasets
+        log_csv(cfg.paths.processed_data_dir, cfg.dataset.splits.train.path, "Original train data")
+        log_csv(cfg.paths.processed_data_dir, cfg.dataset.splits.test.path, "Original test data")
 
         # log synthetic dataset
-        temp_synth_dir = f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/"
-        synth_filename = f"{cfg.dataset.synthetic_path}"
-        synth_file_path = os.path.join(temp_synth_dir, synth_filename)
-        mlflow.log_artifact(synth_file_path)
-        _log.info(f"Synthetic data produced by '{cfg.datagen_method.name}' saved to: {temp_synth_dir}{synth_filename}")
+        log_csv(f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/", cfg.dataset.synthetic_path,
+                    f"Synthetic data produced by '{cfg.datagen_method.name}'")
 
         # log plots
-        mlflow.log_artifact(matrix_path)
-        _log.info(f"Absolute differences between correlation matrices of real and synthetic datasets saved to: {matrix_path}")
-        mlflow.log_artifact(ft_distr_path)
-        _log.info(f"Feature distribution plots saved to: {ft_distr_path}")
+        log_artifact_with_info(matrix_path, "Absolute differences between correlation matrices")
+        log_artifact_with_info(ft_distr_path, "Feature distribution plots")
 
-        # log classification report dataframe
-        temp_mle_dir = f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/"
-        mle_filename = "mle_score.csv"
-        log_dataframe(mle_results, temp_mle_dir, mle_filename)
-        _log.info(f"Machine Learning Efficacy results on synthetic data produced by '{cfg.datagen_method.name}' saved to: {temp_mle_dir}{mle_filename}")
+        # log classification report
+        log_csv(f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}", "mle_score.csv", f"Machine Learning Efficacy results for '{cfg.datagen_method.name}'")
 
+        # log the rest of the metrics
         mlflow.log_metrics(metrics)
         _log.info("All evaluation metrics are logged to the MLflow server.")

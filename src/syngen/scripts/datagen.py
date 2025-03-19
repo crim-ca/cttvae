@@ -1,14 +1,13 @@
 import hydra
 import sys
+import os
 from pathlib import Path
 from omegaconf import OmegaConf
 from omegaconf import DictConfig as Config
 import pandas as pd
 import logging
 from collections import Counter
-# sys.path.insert(1, '/home/devicmi/projets/syngen/syngen01/src/scripts')
 from scripts.my_mlflow import log_training_experiment
-# sys.path.append(str(Path(__file__).parent.parent.parent))
 sys.path.insert(1, '/home/devicmi/projets/syngen/syngen01/src/')
 from syngen.models.datagen_methods import *
 
@@ -68,9 +67,12 @@ def run_training(cfg:Config) -> None:
     _log.info(Counter(y_resampled))
 
     synthetic_data = pd.concat([X_resampled, y_resampled], axis=1)
-    synthetic_data.to_csv(f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/{cfg.dataset.synthetic_path}", index=False)
-    
 
+    # save synthetic data
+    temp_dir = f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/{cfg.dataset.synthetic_path}"
+    os.makedirs(temp_dir, exist_ok=True)
+    synthetic_data.to_csv(temp_dir, index=False)
+    
 
 if __name__ == "__main__":
     run_training()
