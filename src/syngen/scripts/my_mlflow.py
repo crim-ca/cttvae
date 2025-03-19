@@ -1,22 +1,69 @@
 import os
 import mlflow
-import pickle
-import yaml
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
-import seaborn as sns
-from scipy.stats import wasserstein_distance, ks_2samp
-from sklearn.metrics import mean_squared_error
+import re
+import logging
+from eval import *
+
+_log = logging.getLogger(__name__)
+
+
+MLFLOW_SERVER_URL = "http://syngen.uwsgi.crim.ca/"
+MLFLOW_TRACKING_USERNAME = "syngen"
+MLFLOW_TRACKING_PASSWORD = "calcium"
+
+mlflow.set_tracking_uri(MLFLOW_SERVER_URL)
+mlflow.set_registry_uri(MLFLOW_SERVER_URL)
+
+# Set authentication via environment variables
+os.environ["MLFLOW_TRACKING_USERNAME"] = "syngen"
+os.environ["MLFLOW_TRACKING_PASSWORD"] = "calcium"
+
+# Initialize MLflow Client
+client = mlflow.MlflowClient()
+
+print(f"MLflow Tracking URI: {mlflow.get_tracking_uri()}")
+
+
+def get_next_version_number(experiment_name):
+    """
+    Retrieve the highest version number from past runs and increment it.
+    """
+    try:
+        experiment = client.get_experiment_by_name(experiment_name)
+        
+        # version_1 if no experiment exists
+        if experiment is None:
+            return 1
+
+        experiment_id = experiment.experiment_id
+        runs = client.search_runs(experiment_id, order_by=["start_time DESC"])
+        
+        max_version = 0
+
+        for run in runs:
+            match = re.search(r"version_(\d+)", run.info.run_name)
+            if match:
+                version_num = int(match.group(1))
+                max_version = max(max_version, version_num)
+
+        return max_version + 1
+
+    except Exception as e:
+        print(f"Error retrieving version number: {e}")
+        return 1  # Fallback to version_1
+
 
 # ------------------ DATA GENERATION EXPERIMENT ------------------ #
 
-def log_datagen_experiment(cfg, synth_data_path, datagen_method):
+def log_training_experiment(cfg:Config, datagen_method):
     """
-    Logs data generation experiments to MLflow under `train`.
+    Logs for data generation experiments.
     """
     experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_seed{cfg.seed}_train"
-    run_name = f"version_{cfg.run_version}"
+
+    # Get the next available version number
+    next_version = get_next_version_number(experiment_name)
+    run_name = f"version_{next_version}"
 
     mlflow.set_experiment(experiment_name)
 
@@ -26,69 +73,96 @@ def log_datagen_experiment(cfg, synth_data_path, datagen_method):
             "dataset_name": cfg.dataset.name,
             "generation_method": cfg.datagen_method.name,
             "seed": cfg.seed,
-            **cfg.datagen_method.params  # Log all hyperparameters
+            "loss": 0.0,
+            **cfg.datagen_method.params  # Log all parameters/hyperparameters
         })
-
-        # Log synthetic dataset
-        mlflow.log_artifact(synth_data_path, "synthetic_dataset")
 
         # Save & log the model if applicable
         if hasattr(datagen_method, "save"):
-            model_dir = os.path.join(cfg.paths.output_dir, "datagen_method")
+            model_dir = os.path.join(cfg.paths.datagen_methods_dir, cfg.datagen_method.name)
             os.makedirs(model_dir, exist_ok=True)
             datagen_method.save(model_dir)
-            mlflow.log_artifacts(model_dir, "datagen_method")
-
-        print("Data generation logged to MLflow (train).")
+            mlflow.log_artifacts(model_dir, cfg.datagen_method.name)
+            _log.info(f"'{cfg.datagen_method.name}' saved to :{cfg.paths.datagen_methods_dir}")
 
 
 # ------------------ EVALUATION EXPERIMENT ------------------ #
 
-def log_eval_experiment(cfg, synth_data_path):
+def log_dataframe(df, temp_dir, file_name):
+    """
+    Logs a Pandas DataFrame to MLflow as an artifact.
+    """
+    os.makedirs(temp_dir, exist_ok=True)
+
+    file_path = os.path.join(temp_dir, file_name)
+    df.to_csv(file_path, index=False)
+
+    mlflow.log_artifact(file_path, file_name)
+    
+
+def log_eval_experiment(cfg:Config, real_data, synthetic_data, test_data):
     """
     Evaluates the generated dataset and logs evaluation metrics under `eval`.
     """
     experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_seed{cfg.seed}_eval"
-    run_name = f"version_{cfg.run_version}"
+    next_version = get_next_version_number(experiment_name)
+    run_name = f"experiment_{cfg.sampling.method}_version_{next_version}"
 
-    mlflow.set_experiment(experiment_name)
+    # Ensure experiment exists
+    experiment = client.get_experiment_by_name(experiment_name)
+    if experiment is None:
+        experiment_id = client.create_experiment(experiment_name)
+    else:
+        experiment_id = experiment.experiment_id
 
-    with mlflow.start_run(run_name=run_name):
-        # Load original and synthetic data
-        orig_data = pd.read_csv(os.path.join(cfg.paths.data_dir, f"train_{cfg.dataset.name}.csv"))
-        synth_data = pd.read_csv(synth_data_path)
+    mle_results = evaluate_mle(real_data, synthetic_data, test_data, cfg)
+    _log.info(f"MLE scores calculated")
 
-        orig_features = orig_data.drop(columns=[cfg.dataset.target_column])
-        synth_features = synth_data.drop(columns=[cfg.dataset.target_column])
+    avg_wd, avg_jsd, avg_wd_jsd = compute_density_error_WD_JSD(real_data, synthetic_data)
+    _log.info(f"'WD average (numerical columns)': {avg_wd}, 'JSD average (categorical columns)': {avg_jsd}, 'Average both': {avg_wd_jsd}")
 
-        # Compute Evaluation Metrics
-        jsd_score = np.mean(np.abs(orig_features.mean() - synth_features.mean()))
-        wd_score = wasserstein_distance(orig_features.values.flatten(), synth_features.values.flatten())
-        ks_score = np.mean([ks_2samp(orig_features[col], synth_features[col]).statistic for col in orig_features])
-        tvd_score = np.mean(np.abs(orig_features.mean() - synth_features.mean()) / np.abs(orig_features.mean() + 1e-10))
+    avg_kst, avg_tvd, avg_kst_tvd = compute_density_error_KST_TVD(real_data, synthetic_data)
+    _log.info(f"'KST average (numerical columns)': {avg_kst}, 'TVD average (categorical columns)': {avg_tvd}, 'Average both': {avg_kst_tvd}")
 
-        metrics = {
-            "MLE_score": mean_squared_error(orig_features, synth_features),
-            "JSD_score": jsd_score,
-            "WD_score": wd_score,
-            "KST_score": ks_score,
-            "TVD_score": tvd_score
+    corr_results, matrix_path, ft_distr_path = evaluate_correlation(real_data, synthetic_data, cfg)
+    _log.info("Correlation Evaluation:", corr_results)
+
+
+    metrics = {
+            "MLE_Score_F1_Score_Average_All_Models": mle_results['Average F1 Score (Synthetic)'].mean(),
+            "Average_Balanced_Accuracy_Diff_All_Models": mle_results['Average Balanced Accuracy Diff'].mean(),
+            "Average_F1_Score_Diff_All_Models": mle_results['Average F1 Score Diff'].mean(),
+            "Average_AUC_ROC_Diff_All_Models": mle_results['Average AUC-ROC Diff'].mean(),
+            "Average_WD": avg_wd,
+            "Average_JSD": avg_jsd,
+            "Average_WD/JSD": avg_wd_jsd,
+            "Average_KST": avg_kst,
+            "Average_TVD": avg_tvd,
+            "Average_KST/TVD": avg_kst_tvd,
+            "Pearson_Pairwise_Correlation_Score": corr_results,
+            # "Alpha-Precision": 0.0,
+            # "Beta-Recall": 0.0,
         }
 
+    with mlflow.start_run(experiment_id=experiment_id, run_name=run_name):
+
+        # log plots
+        mlflow.log_artifact(matrix_path)
+        _log.info(f"Absolute differences between correlation matrices of real and synthetic datasets saved to: {matrix_path}")
+        mlflow.log_artifact(ft_distr_path)
+        _log.info(f"Feature distribution plots saved to: {ft_distr_path}")
+
+        # log synthetic dataset
+        temp_synth_dir = f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/"
+        synth_filename = f"{cfg.dataset.synthetic_path}"
+        log_dataframe(synthetic_data, temp_synth_dir, file_name=synth_filename)
+        _log.info(f"Synthetic data produced by '{cfg.datagen_method.name}' saved to: {temp_synth_dir}{synth_filename}")
+
+        # log classification report dataframe
+        temp_mle_dir = f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/"
+        mle_filename = "mle_score.csv"
+        log_dataframe(mle_results, temp_mle_dir, file_name=mle_filename)
+        _log.info(f"Machine Learning Efficacy results on synthetic data produced by '{cfg.datagen_method.name}' saved to: {temp_mle_dir}{mle_filename}")
+
         mlflow.log_metrics(metrics)
-
-        # Plot feature distributions
-        plt.figure(figsize=(10, 5))
-        sns.kdeplot(orig_features.values.flatten(), label="Original", fill=True)
-        sns.kdeplot(synth_features.values.flatten(), label="Synthetic", fill=True)
-        plt.legend()
-        plt.title("Feature Distribution Comparison")
-
-        plot_path = os.path.join(cfg.paths.output_dir, "feature_comparison.png")
-        plt.savefig(plot_path)
-        mlflow.log_artifact(plot_path)
-
-        # Log synthetic dataset again under `eval`
-        mlflow.log_artifact(synth_data_path, "synthetic_dataset")
-
-        print("Evaluation logged to MLflow (eval).")
+        _log.info("All evaluation metrics are logged to the MLflow server.")
