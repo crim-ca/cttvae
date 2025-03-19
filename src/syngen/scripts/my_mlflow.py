@@ -125,14 +125,29 @@ def log_eval_experiment(cfg:Config, real_data, synthetic_data, test_data):
     _log.info(f"'KST average (numerical columns)': {avg_kst}, 'TVD average (categorical columns)': {avg_tvd}, 'Average both': {avg_kst_tvd}")
 
     corr_results, matrix_path, ft_distr_path = evaluate_correlation(real_data, synthetic_data, cfg)
-    _log.info("Correlation Evaluation:", corr_results)
-
+    _log.info(f"Correlation Evaluation: {corr_results}")
 
     metrics = {
-            "MLE_Score_F1_Score_Average_All_Models": mle_results['Average F1 Score (Synthetic)'].mean(),
-            "Average_Balanced_Accuracy_Diff_All_Models": mle_results['Average Balanced Accuracy Diff'].mean(),
-            "Average_F1_Score_Diff_All_Models": mle_results['Average F1 Score Diff'].mean(),
-            "Average_AUC_ROC_Diff_All_Models": mle_results['Average AUC-ROC Diff'].mean(),
+            'Average_Balanced_Accuracy_Real_All_Models': mle_results['Average Balanced Accuracy (Real)'].mean(),
+            'Average_Balanced_Accuracy_Synthetic_All_Models': mle_results['Average Balanced Accuracy (Synthetic)'].mean(),
+            'Average_Balanced_Accuracy_Diff_All_Models': mle_results['Average Balanced Accuracy Diff'].mean(),
+
+            'Average_F1_Score_Class_0_Real_All_Models': mle_results['Average F1 Score (Class 0, Real)'].mean(),
+            'Average_F1_Score_Class_0_Synthetic_All_Models': mle_results['Average F1 Score (Class 0, Synthetic)'].mean(),
+            'Average_F1_Score_Diff_Class 0_All_Models': mle_results['Average F1 Score Diff (Class 0)'].mean(),
+
+            'Average_F1_Score_Class_1_Real_All_Models': mle_results['Average F1 Score (Class 1, Real)'].mean(),
+            'Average_F1_Score_Class_1_Synthetic_All_Models': mle_results['Average F1 Score (Class 1, Synthetic)'].mean(),
+            'Average_F1_Score_Diff_Class 1_All_Models': mle_results['Average F1 Score Diff (Class 1)'].mean(),
+
+            'Average_F1_Score_Real_All_Models': mle_results['Average F1 Score (Real)'].mean(),
+            'Average_F1_Score_Synthetic_All_Models': mle_results['Average F1 Score (Synthetic)'].mean(),
+            'Average_F1_Score_Diff_All_Models': mle_results['Average F1 Score Diff'].mean(),
+
+            'Average_AUC_ROC_Real_All_Models': mle_results['Average AUC-ROC (Real)'].mean(),
+            'Average_AUC_ROC_Synthetic_All_Models': mle_results['Average AUC-ROC (Synthetic)'].mean(),
+            'Average_AUC_ROC_Diff_All_Models': mle_results['Average AUC-ROC Diff'].mean(),
+
             "Average_WD": avg_wd,
             "Average_JSD": avg_jsd,
             "Average_WD/JSD": avg_wd_jsd,
@@ -146,6 +161,18 @@ def log_eval_experiment(cfg:Config, real_data, synthetic_data, test_data):
 
     with mlflow.start_run(experiment_id=experiment_id, run_name=run_name):
 
+        # log original train dataset
+        train_dir = f"{cfg.paths.processed_data_dir}"
+        train_filename = f"{cfg.dataset.splits.train.path}"
+        mlflow.log_artifact(train_dir, train_filename)
+        _log.info(f"Original train data saved to: {train_dir}{train_filename}")
+
+        # log original test dataset
+        test_dir = f"{cfg.paths.processed_data_dir}"
+        test_filename = f"{cfg.dataset.splits.train.path}"
+        mlflow.log_artifact(test_dir, test_filename)
+        _log.info(f"Original test data saved to: {test_dir}{test_filename}")
+
         # log plots
         mlflow.log_artifact(matrix_path)
         _log.info(f"Absolute differences between correlation matrices of real and synthetic datasets saved to: {matrix_path}")
@@ -155,13 +182,13 @@ def log_eval_experiment(cfg:Config, real_data, synthetic_data, test_data):
         # log synthetic dataset
         temp_synth_dir = f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/"
         synth_filename = f"{cfg.dataset.synthetic_path}"
-        log_dataframe(synthetic_data, temp_synth_dir, file_name=synth_filename)
+        log_dataframe(synthetic_data, temp_synth_dir, synth_filename)
         _log.info(f"Synthetic data produced by '{cfg.datagen_method.name}' saved to: {temp_synth_dir}{synth_filename}")
 
         # log classification report dataframe
         temp_mle_dir = f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/"
         mle_filename = "mle_score.csv"
-        log_dataframe(mle_results, temp_mle_dir, file_name=mle_filename)
+        log_dataframe(mle_results, temp_mle_dir, mle_filename)
         _log.info(f"Machine Learning Efficacy results on synthetic data produced by '{cfg.datagen_method.name}' saved to: {temp_mle_dir}{mle_filename}")
 
         mlflow.log_metrics(metrics)
