@@ -2,6 +2,7 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
+import logging
 import joblib
 import hydra
 from omegaconf import DictConfig as Config
@@ -16,6 +17,11 @@ from xgboost import XGBClassifier
 from lightgbm import LGBMClassifier
 from catboost import CatBoostClassifier
 from sklearn.neighbors import NearestNeighbors
+from scripts.my_mlflow import log_eval_experiment
+
+
+_log = logging.getLogger(__name__)
+
 # import synthcity
 # print("Synthcity installed successfully:", synthcity.__version__)
 
@@ -348,17 +354,35 @@ def run_evaluation(cfg: Config):
 
     # Run evaluation
     mle_results = evaluate_mle(real_data, synthetic_data, test_data, cfg)
-    avg_wd, avg_jsd, avg_wd_jsd = compute_density_error_WD_JSD(real_data, synthetic_data)
-    avg_kst, avg_tvd, avg_kst_tvd = compute_density_error_KST_TVD(real_data, synthetic_data)
-    correlation_results, ce_path, fd_path = evaluate_correlation(real_data, synthetic_data, cfg)
-    # density_results = evaluate_high_density(real_data, synthetic_data)
+    _log.info(f"MLE scores calculated")
 
-    print("Machine Learning Efficacy (MLE):\n", mle_results)
-    print({'WD average (numerical columns)': avg_wd, 'JSD average (categorical columns)': avg_jsd, 'Average both': avg_wd_jsd})
-    print({'KST average (numerical columns)': avg_kst, 'TVD average (categorical columns)': avg_tvd, 'Average both': avg_kst_tvd})
-    print("Correlation Evaluation:", correlation_results)
+    avg_wd, avg_jsd, avg_wd_jsd = compute_density_error_WD_JSD(real_data, synthetic_data)
+    _log.info(f"'WD average (numerical columns)': {avg_wd}, 'JSD average (categorical columns)': {avg_jsd}, 'Average both': {avg_wd_jsd}")
+
+    avg_kst, avg_tvd, avg_kst_tvd = compute_density_error_KST_TVD(real_data, synthetic_data)
+    _log.info(f"'KST average (numerical columns)': {avg_kst}, 'TVD average (categorical columns)': {avg_tvd}, 'Average both': {avg_kst_tvd}")
+
+    corr_results, matrix_path, ft_distr_path = evaluate_correlation(real_data, synthetic_data, cfg)
+    _log.info(f"Correlation Evaluation: {corr_results}")
+
+    # density_results = evaluate_high_density(real_data, synthetic_data)
     # print("\nHigh-Density Evaluation:\n", density_results)
 
+    # Log evaluation experiment
+    log_eval_experiment(
+        cfg=cfg, 
+        mle_results=mle_results,
+        avg_wd=avg_wd,
+        avg_jsd=avg_jsd,
+        avg_wd_jsd=avg_wd_jsd,
+        avg_kst=avg_kst,
+        avg_tvd=avg_tvd,
+        avg_kst_tvd=avg_kst_tvd,
+        corr_results=corr_results,
+        matrix_path=matrix_path,
+        ft_distr_path=ft_distr_path
+        )
+    _log.info(f"Eval metrics saved to MLflow server.")
 
 if __name__ == "__main__":
     run_evaluation()

@@ -2,7 +2,7 @@ import os
 import mlflow
 import re
 import logging
-from eval import *
+from omegaconf import DictConfig as Config
 
 _log = logging.getLogger(__name__)
 
@@ -57,7 +57,7 @@ def get_next_version_number(experiment_name):
 
 def log_training_experiment(cfg:Config, datagen_method):
     """
-    Logs for data generation experiments.
+    Logs for data generation methods training.
     """
     experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_seed{cfg.seed}_train"
 
@@ -97,13 +97,10 @@ def log_dataframe(df, temp_dir, file_name):
     file_path = os.path.join(temp_dir, file_name)
     df.to_csv(file_path, index=False)
 
-    mlflow.log_artifact(file_path, file_name)
+    mlflow.log_artifact(file_path)
     
 
-def log_eval_experiment(cfg:Config, real_data, synthetic_data, test_data):
-    """
-    Evaluates the generated dataset and logs evaluation metrics under `eval`.
-    """
+def log_eval_experiment(cfg:Config, mle_results, avg_wd, avg_jsd, avg_wd_jsd, avg_kst, avg_tvd, avg_kst_tvd, corr_results, matrix_path, ft_distr_path):
     experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_seed{cfg.seed}_eval"
     next_version = get_next_version_number(experiment_name)
     run_name = f"experiment_{cfg.sampling.method}_version_{next_version}"
@@ -114,18 +111,6 @@ def log_eval_experiment(cfg:Config, real_data, synthetic_data, test_data):
         experiment_id = client.create_experiment(experiment_name)
     else:
         experiment_id = experiment.experiment_id
-
-    mle_results = evaluate_mle(real_data, synthetic_data, test_data, cfg)
-    _log.info(f"MLE scores calculated")
-
-    avg_wd, avg_jsd, avg_wd_jsd = compute_density_error_WD_JSD(real_data, synthetic_data)
-    _log.info(f"'WD average (numerical columns)': {avg_wd}, 'JSD average (categorical columns)': {avg_jsd}, 'Average both': {avg_wd_jsd}")
-
-    avg_kst, avg_tvd, avg_kst_tvd = compute_density_error_KST_TVD(real_data, synthetic_data)
-    _log.info(f"'KST average (numerical columns)': {avg_kst}, 'TVD average (categorical columns)': {avg_tvd}, 'Average both': {avg_kst_tvd}")
-
-    corr_results, matrix_path, ft_distr_path = evaluate_correlation(real_data, synthetic_data, cfg)
-    _log.info(f"Correlation Evaluation: {corr_results}")
 
     metrics = {
             'Average_Balanced_Accuracy_Real_All_Models': mle_results['Average Balanced Accuracy (Real)'].mean(),
@@ -164,26 +149,29 @@ def log_eval_experiment(cfg:Config, real_data, synthetic_data, test_data):
         # log original train dataset
         train_dir = f"{cfg.paths.processed_data_dir}"
         train_filename = f"{cfg.dataset.splits.train.path}"
-        mlflow.log_artifact(train_dir, train_filename)
-        _log.info(f"Original train data saved to: {train_dir}{train_filename}")
+        train_file_path = os.path.join(train_dir, train_filename)
+        mlflow.log_artifact(train_file_path)
+        _log.info(f"Original train data saved to: {train_file_path}")
 
         # log original test dataset
         test_dir = f"{cfg.paths.processed_data_dir}"
-        test_filename = f"{cfg.dataset.splits.train.path}"
-        mlflow.log_artifact(test_dir, test_filename)
-        _log.info(f"Original test data saved to: {test_dir}{test_filename}")
+        test_filename = f"{cfg.dataset.splits.test.path}"
+        test_file_path = os.path.join(test_dir, test_filename)
+        mlflow.log_artifact(test_file_path)
+        _log.info(f"Original test data saved to: {test_file_path}")
+
+        # log synthetic dataset
+        temp_synth_dir = f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/"
+        synth_filename = f"{cfg.dataset.synthetic_path}"
+        synth_file_path = os.path.join(temp_synth_dir, synth_filename)
+        mlflow.log_artifact(synth_file_path)
+        _log.info(f"Synthetic data produced by '{cfg.datagen_method.name}' saved to: {temp_synth_dir}{synth_filename}")
 
         # log plots
         mlflow.log_artifact(matrix_path)
         _log.info(f"Absolute differences between correlation matrices of real and synthetic datasets saved to: {matrix_path}")
         mlflow.log_artifact(ft_distr_path)
         _log.info(f"Feature distribution plots saved to: {ft_distr_path}")
-
-        # log synthetic dataset
-        temp_synth_dir = f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/"
-        synth_filename = f"{cfg.dataset.synthetic_path}"
-        log_dataframe(synthetic_data, temp_synth_dir, synth_filename)
-        _log.info(f"Synthetic data produced by '{cfg.datagen_method.name}' saved to: {temp_synth_dir}{synth_filename}")
 
         # log classification report dataframe
         temp_mle_dir = f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/"

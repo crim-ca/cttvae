@@ -6,10 +6,11 @@ from omegaconf import DictConfig as Config
 import pandas as pd
 import logging
 from collections import Counter
+# sys.path.insert(1, '/home/devicmi/projets/syngen/syngen01/src/scripts')
+from scripts.my_mlflow import log_training_experiment
 # sys.path.append(str(Path(__file__).parent.parent.parent))
 sys.path.insert(1, '/home/devicmi/projets/syngen/syngen01/src/')
 from syngen.models.datagen_methods import *
-from my_mlflow import *
 
 
 _log = logging.getLogger(__name__)
@@ -41,19 +42,17 @@ def instantiate_datagen_method(name, params):
 
 
 @hydra.main(version_base=None, config_path='../conf', config_name="datagen")
-def datagen(cfg:Config) -> None:
+def run_training(cfg:Config) -> None:
     # _log.info(OmegaConf.to_yaml(cfg))
 
     # datasets = load_data(name=cfg.dataset.name, data_dir=cfg.paths.data_dir)
 
     real_data = pd.read_csv(f"{cfg.paths.processed_data_dir}{cfg.dataset.splits.train.path}")
-    test_data = pd.read_csv(f"{cfg.paths.processed_data_dir}{cfg.dataset.splits.test.path}")
 
     X_train = real_data.drop(columns=[cfg.dataset.target_column])
     y_train = real_data[cfg.dataset.target_column]
 
-    datagen_method  = instantiate_datagen_method(name=cfg.datagen_method.name,
-                                         params=cfg.datagen_method.params)
+    datagen_method  = instantiate_datagen_method(name=cfg.datagen_method.name, params=cfg.datagen_method.params)
 
     # Train model (if applicable)
     if hasattr(datagen_method, "train"):
@@ -69,11 +68,9 @@ def datagen(cfg:Config) -> None:
     _log.info(Counter(y_resampled))
 
     synthetic_data = pd.concat([X_resampled, y_resampled], axis=1)
-
-    # Log evaluation experiment
-    log_eval_experiment(cfg, real_data, synthetic_data, test_data)
-    _log.info(f"Eval metrics saved to MLflow server.")
+    synthetic_data.to_csv(f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/{cfg.dataset.synthetic_path}", index=False)
+    
 
 
 if __name__ == "__main__":
-    datagen()
+    run_training()
