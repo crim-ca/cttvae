@@ -369,21 +369,22 @@ def run_evaluation(cfg: Config):
     # density_results = evaluate_high_density(real_data, synthetic_data)
     # print("\nHigh-Density Evaluation:\n", density_results)
 
-    # Log evaluation experiment
-    log_eval_experiment(
-        cfg=cfg, 
-        mle_results=mle_results,
-        avg_wd=avg_wd,
-        avg_jsd=avg_jsd,
-        avg_wd_jsd=avg_wd_jsd,
-        avg_kst=avg_kst,
-        avg_tvd=avg_tvd,
-        avg_kst_tvd=avg_kst_tvd,
-        corr_results=corr_results,
-        matrix_path=matrix_path,
-        ft_distr_path=ft_distr_path
-        )
-    _log.info(f"Eval metrics saved to MLflow server.")
+    if (cfg.mlflow):
+        # Log evaluation experiment
+        log_eval_experiment(
+            cfg=cfg, 
+            mle_results=mle_results,
+            avg_wd=avg_wd,
+            avg_jsd=avg_jsd,
+            avg_wd_jsd=avg_wd_jsd,
+            avg_kst=avg_kst,
+            avg_tvd=avg_tvd,
+            avg_kst_tvd=avg_kst_tvd,
+            corr_results=corr_results,
+            matrix_path=matrix_path,
+            ft_distr_path=ft_distr_path
+            )
+        _log.info(f"Eval metrics saved to MLflow server.")
 
 
 if __name__ == "__main__":

@@ -57,9 +57,10 @@ def run_training(cfg:Config) -> None:
     if hasattr(datagen_method, "train"):
         # TODO: add training method
 
-        # Log training experiment
-        log_training_experiment(cfg, datagen_method)
-        _log.info(f"Training metrics saved to MLflow server.")
+        if (cfg.mlflow):
+            # Log training experiment
+            log_training_experiment(cfg, datagen_method)
+            _log.info(f"Training metrics saved to MLflow server.")
 
     # Generate synthetic data
     _log.info(Counter(y_train))
