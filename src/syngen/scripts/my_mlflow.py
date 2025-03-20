@@ -123,36 +123,47 @@ def log_eval_experiment(cfg:Config, mle_results, avg_wd, avg_jsd, avg_wd_jsd, av
         experiment_id = experiment.experiment_id
 
     metrics = {
-            'Average_Balanced_Accuracy_Real_All_Models': mle_results['Average Balanced Accuracy (Real)'].mean(),
-            'Average_Balanced_Accuracy_Synthetic_All_Models': mle_results['Average Balanced Accuracy (Synthetic)'].mean(),
-            'Average_Balanced_Accuracy_Diff_All_Models': mle_results['Average Balanced Accuracy Diff'].mean(),
+        'Avg_Balanced_Accuracy_Real_All_Models': mle_results['Avg Balanced Accuracy (Real)'].mean(),
+        'Std_Balanced_Accuracy_Real_All_Models': mle_results['Std Balanced Accuracy (Real)'].mean(),
+        'Avg_Balanced_Accuracy_Synthetic_All_Models': mle_results['Avg Balanced Accuracy (Synthetic)'].mean(),
+        'Std_Balanced_Accuracy_Synthetic_All_Models': mle_results['Std Balanced Accuracy (Synthetic)'].mean(),
+        'Avg_Balanced_Accuracy_Diff_All_Models': mle_results['Avg Balanced Accuracy Diff'].mean(),
 
-            'Average_F1_Score_Class_0_Real_All_Models': mle_results['Average F1 Score (Class 0, Real)'].mean(),
-            'Average_F1_Score_Class_0_Synthetic_All_Models': mle_results['Average F1 Score (Class 0, Synthetic)'].mean(),
-            'Average_F1_Score_Diff_Class 0_All_Models': mle_results['Average F1 Score Diff (Class 0)'].mean(),
+        'Avg_F1_Score_Class_0_Real_All_Models': mle_results['Avg F1 Score (Class 0, Real)'].mean(),
+        'Std_F1_Score_Class_0_Real_All_Models': mle_results['Std F1 Score (Class 0, Real)'].mean(),
+        'Avg_F1_Score_Class_0_Synthetic_All_Models': mle_results['Avg F1 Score (Class 0, Synthetic)'].mean(),
+        'Std_F1_Score_Class_0_Synthetic_All_Models': mle_results['Std F1 Score (Class 0, Synthetic)'].mean(),
+        'Avg_F1_Score_Diff_Class_0_All_Models': mle_results['Avg F1 Score Diff (Class 0)'].mean(),
 
-            'Average_F1_Score_Class_1_Real_All_Models': mle_results['Average F1 Score (Class 1, Real)'].mean(),
-            'Average_F1_Score_Class_1_Synthetic_All_Models': mle_results['Average F1 Score (Class 1, Synthetic)'].mean(),
-            'Average_F1_Score_Diff_Class 1_All_Models': mle_results['Average F1 Score Diff (Class 1)'].mean(),
+        'Avg_F1_Score_Class_1_Real_All_Models': mle_results['Avg F1 Score (Class 1, Real)'].mean(),
+        'Std_F1_Score_Class_1_Real_All_Models': mle_results['Std F1 Score (Class 1, Real)'].mean(),
+        'Avg_F1_Score_Class_1_Synthetic_All_Models': mle_results['Avg F1 Score (Class 1, Synthetic)'].mean(),
+        'Std_F1_Score_Class_1_Synthetic_All_Models': mle_results['Std F1 Score (Class 1, Synthetic)'].mean(),
+        'Avg_F1_Score_Diff_Class_1_All_Models': mle_results['Avg F1 Score Diff (Class 1)'].mean(),
 
-            'Average_F1_Score_Real_All_Models': mle_results['Average F1 Score (Real)'].mean(),
-            'Average_F1_Score_Synthetic_All_Models': mle_results['Average F1 Score (Synthetic)'].mean(),
-            'Average_F1_Score_Diff_All_Models': mle_results['Average F1 Score Diff'].mean(),
+        'Avg_F1_Score_Real_All_Models': mle_results['Avg F1 Score (Real)'].mean(),
+        'Std_F1_Score_Real_All_Models': mle_results['Std F1 Score (Real)'].mean(),
+        'Avg_F1_Score_Synthetic_All_Models': mle_results['Avg F1 Score (Synthetic)'].mean(),
+        'Std_F1_Score_Synthetic_All_Models': mle_results['Std F1 Score (Synthetic)'].mean(),
+        'Avg_F1_Score_Diff_All_Models': mle_results['Avg F1 Score Diff'].mean(),
 
-            'Average_AUC_ROC_Real_All_Models': mle_results['Average AUC-ROC (Real)'].mean(),
-            'Average_AUC_ROC_Synthetic_All_Models': mle_results['Average AUC-ROC (Synthetic)'].mean(),
-            'Average_AUC_ROC_Diff_All_Models': mle_results['Average AUC-ROC Diff'].mean(),
+        'Avg_AUC_ROC_Real_All_Models': mle_results['Avg AUC-ROC (Real)'].mean(),
+        'Std_AUC_ROC_Real_All_Models': mle_results['Std AUC-ROC (Real)'].mean(),
+        'Avg_AUC_ROC_Synthetic_All_Models': mle_results['Avg AUC-ROC (Synthetic)'].mean(),
+        'Std_AUC_ROC_Synthetic_All_Models': mle_results['Std AUC-ROC (Synthetic)'].mean(),
+        'Avg_AUC_ROC_Diff_All_Models': mle_results['Avg AUC-ROC Diff'].mean(),
 
-            "Average_WD": avg_wd,
-            "Average_JSD": avg_jsd,
-            "Average_WD/JSD": avg_wd_jsd,
-            "Average_KST": avg_kst,
-            "Average_TVD": avg_tvd,
-            "Average_KST/TVD": avg_kst_tvd,
-            "Pearson_Pairwise_Correlation_Score": corr_results,
-            # "Alpha-Precision": 0.0,
-            # "Beta-Recall": 0.0,
-        }
+        "Avg_WD": avg_wd,
+        "Avg_JSD": avg_jsd,
+        "Avg_WD/JSD": avg_wd_jsd,
+        "Avg_KST": avg_kst,
+        "Avg_TVD": avg_tvd,
+        "Avg_KST/TVD": avg_kst_tvd,
+        "Pearson_Pairwise_Correlation_Score": corr_results,
+        # "Alpha-Precision": 0.0,
+        # "Beta-Recall": 0.0,
+    }
+
 
     with mlflow.start_run(experiment_id=experiment_id, run_name=run_name):
 

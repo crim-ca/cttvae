@@ -36,6 +36,10 @@ def instantiate_datagen_method(name, params):
         return RandomOverSampling(**params)
     elif name == "smote":
         return Smote(**params)
+    # elif name == "ctgan":
+    #     return CTGANGenerator(**params)
+    # elif name == "tvae":
+    #     return CTGANGenerator(**params)
     else:
         raise ValueError(f"Unknown generator method: {name}")
 
@@ -54,26 +58,30 @@ def run_training(cfg:Config) -> None:
     datagen_method  = instantiate_datagen_method(name=cfg.datagen_method.name, params=cfg.datagen_method.params)
 
     # Train model (if applicable)
-    if hasattr(datagen_method, "train"):
+    if hasattr(datagen_method, "fit"):
         # TODO: add training method
+        datagen_method.fit(real_data)
 
         if (cfg.mlflow):
             # Log training experiment
             log_training_experiment(cfg, datagen_method)
             _log.info(f"Training metrics saved to MLflow server.")
 
-    # Generate synthetic data
-    _log.info(Counter(y_train))
-    X_resampled, y_resampled = datagen_method.generate(X_train, y_train)
-    _log.info(Counter(y_resampled))
+        datagen_method.generate(1000)
 
-    synthetic_data = pd.concat([X_resampled, y_resampled], axis=1)
+    else:
+        # Generate synthetic data
+        _log.info(Counter(y_train))
+        X_resampled, y_resampled = datagen_method.generate(X_train, y_train)
+        _log.info(Counter(y_resampled))
+
+        synthetic_data = pd.concat([X_resampled, y_resampled], axis=1)
 
     # save synthetic data
     temp_dir = f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/{cfg.dataset.synthetic_path}"
     os.makedirs(temp_dir, exist_ok=True)
     synthetic_data.to_csv(temp_dir, index=False)
-    
+
 
 if __name__ == "__main__":
     run_training()
