@@ -2,9 +2,9 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
+import logging
 import joblib
 import hydra
-from omegaconf import OmegaConf
 from omegaconf import DictConfig as Config
 from scipy.stats import ks_2samp, gaussian_kde, wasserstein_distance, entropy
 from scipy.spatial.distance import cdist, jensenshannon
@@ -17,6 +17,11 @@ from xgboost import XGBClassifier
 from lightgbm import LGBMClassifier
 from catboost import CatBoostClassifier
 from sklearn.neighbors import NearestNeighbors
+from scripts.my_mlflow import log_eval_experiment
+
+
+_log = logging.getLogger(__name__)
+
 # import synthcity
 # print("Synthcity installed successfully:", synthcity.__version__)
 
@@ -38,7 +43,7 @@ classifiers = {
 }
 
 
-# ------------------ UTILITY EVALUATION FUNCTIONS ------------------ #
+# ------------------ UTILITY EVALUATION FUNCTION ------------------ #
 
 
 def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
@@ -56,10 +61,14 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
     for name, clf in classifiers.items():
         balanced_acc_real_arr = np.zeros(n_runs)
         balanced_acc_syn_arr = np.zeros(n_runs)
+        
         f1_score_real_class0_arr = np.zeros(n_runs)
-        f1_score_syn_class0_arr = np.zeros(n_runs)
         f1_score_real_class1_arr = np.zeros(n_runs)
+        f1_score_real_arr = np.zeros(n_runs)
+        f1_score_syn_class0_arr = np.zeros(n_runs)
         f1_score_syn_class1_arr = np.zeros(n_runs)
+        f1_score_syn_arr = np.zeros(n_runs)
+        
         auc_real_arr = np.zeros(n_runs)
         auc_syn_arr = np.zeros(n_runs)
 
@@ -102,8 +111,10 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
 
             f1_score_real_class0_arr[i] = real_report['0']['f1-score']
             f1_score_real_class1_arr[i] = real_report['1']['f1-score']
+            f1_score_real_arr[i] = real_report['macro avg']['f1-score']
             f1_score_syn_class0_arr[i] = syn_report['0']['f1-score']
             f1_score_syn_class1_arr[i] = syn_report['1']['f1-score']
+            f1_score_syn_arr[i] = syn_report['macro avg']['f1-score']
 
             # if len(y_test.unique()) == 2:
             auc_real_arr[i] = roc_auc_score(y_test, real_preds)
@@ -126,6 +137,10 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
             'Average F1 Score (Class 1, Synthetic)': np.mean(f1_score_syn_class1_arr),
             'Average F1 Score Diff (Class 1)': np.mean(f1_score_syn_class1_arr - f1_score_real_class1_arr),
 
+            'Average F1 Score (Real)': np.mean(f1_score_real_arr),
+            'Average F1 Score (Synthetic)': np.mean(f1_score_syn_arr),
+            'Average F1 Score Diff': np.mean(f1_score_syn_arr - f1_score_real_arr),
+
             'Average AUC-ROC (Real)': np.mean(auc_real_arr),
             'Average AUC-ROC (Synthetic)': np.mean(auc_syn_arr),
             'Average AUC-ROC Diff': np.mean(auc_syn_arr - auc_real_arr),
@@ -135,7 +150,6 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
         }
 
     mle_results = pd.DataFrame(results).T
-    mle_results.to_csv(f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/mle_score.csv", index=True)
     return mle_results
 
 
@@ -191,8 +205,8 @@ def compute_density_error_WD_JSD(real_data, synthetic_data):
     avg_error_wd = np.mean(errors_wd) * 100
     avg_error_jsd = np.mean(errors_jsd) * 100
     avg_error_both = (np.sum(errors_wd) + np.sum(errors_jsd)) / (len(errors_wd) + len(errors_jsd)) * 100
-
-    return {'WD average (numerical columns)': avg_error_wd, 'JSD average (categorical columns)': avg_error_jsd, 'Average both': avg_error_both}
+    
+    return avg_error_wd, avg_error_jsd, avg_error_both 
 
 
 def compute_density_error_KST_TVD(real_data, synthetic_data):
@@ -217,7 +231,8 @@ def compute_density_error_KST_TVD(real_data, synthetic_data):
     avg_error_kst = np.mean(errors_kst) * 100
     avg_error_tvd = np.mean(errors_tvd) * 100
     avg_error_both = (np.sum(errors_kst) + np.sum(errors_tvd)) / (len(errors_kst) + len(errors_tvd)) * 100
-    return {'KST average (numerical columns)': avg_error_kst, 'TVD average (categorical columns)': avg_error_tvd, 'Average both': avg_error_both}
+
+    return avg_error_kst, avg_error_tvd, avg_error_both 
 
 
 def compute_pairwise_correlation_error(real_corr, synthetic_corr):
@@ -236,6 +251,8 @@ def plot_correlation_error(real_corr, synth_corr, cfg: Config):
     plt.title(f'Absolute Correlation Difference - {cfg.datagen_method.name} ({cfg.dataset.name})')
     plt.savefig(f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/correlation_difference.png")
     plt.close()
+
+    return f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/correlation_difference.png"
 
 
 def plot_feature_distributions(real_data, synthetic_data, cfg: Config):
@@ -279,6 +296,8 @@ def plot_feature_distributions(real_data, synthetic_data, cfg: Config):
     plt.savefig(f'{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/feature_distributions.png')
     plt.close()
 
+    return f'{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/feature_distributions.png'
+
 
 def evaluate_correlation(real_data, synthetic_data, cfg: Config):
     num_cols = ["num__" + col for col in cfg.dataset.preprocess.num_columns]  # add prefix
@@ -292,15 +311,15 @@ def evaluate_correlation(real_data, synthetic_data, cfg: Config):
     error_rate = compute_pairwise_correlation_error(real_corr_matrix, synth_corr_matrix)
     print(f"Pairwise Column Correlation Error: {error_rate:.2f}%")
 
-    plot_correlation_error(real_corr_matrix, synth_corr_matrix, cfg)
-    plot_feature_distributions(real_data, synthetic_data, cfg)
+    corr_error_plot_path = plot_correlation_error(real_corr_matrix, synth_corr_matrix, cfg)
+    feature_distribution_plot_path = plot_feature_distributions(real_data, synthetic_data, cfg)
 
     # compute improvement percentage wrt to baseline error (TBD)
     # baseline_error = 0.0
     # improvement = ((baseline_error - error_rate) / baseline_error) * 100
     # print(f"Improvement: {improvement:.1f}% ↓")
 
-    return error_rate
+    return error_rate, corr_error_plot_path, feature_distribution_plot_path
 
 
 def compute_high_density(real_data, synthetic_data, cfg: Config):
@@ -335,16 +354,36 @@ def run_evaluation(cfg: Config):
 
     # Run evaluation
     mle_results = evaluate_mle(real_data, synthetic_data, test_data, cfg)
-    wd_jsd = compute_density_error_WD_JSD(real_data, synthetic_data)
-    kst_tvd_dist = compute_density_error_KST_TVD(real_data, synthetic_data)
-    correlation_results = evaluate_correlation(real_data, synthetic_data, cfg)
-    # density_results = evaluate_high_density(real_data, synthetic_data)
+    mle_results.to_csv(f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/mle_score.csv", index=True)
+    _log.info(f"MLE scores calculated")
 
-    print("Machine Learning Efficacy (MLE):\n", mle_results)
-    print("\nWD/JSD:\n", wd_jsd)
-    print("\nKST/TVD:\n", kst_tvd_dist)
-    print("\nCorrelation Evaluation:\n", correlation_results)
+    avg_wd, avg_jsd, avg_wd_jsd = compute_density_error_WD_JSD(real_data, synthetic_data)
+    _log.info(f"'WD average (numerical columns)': {avg_wd}, 'JSD average (categorical columns)': {avg_jsd}, 'Average both': {avg_wd_jsd}")
+
+    avg_kst, avg_tvd, avg_kst_tvd = compute_density_error_KST_TVD(real_data, synthetic_data)
+    _log.info(f"'KST average (numerical columns)': {avg_kst}, 'TVD average (categorical columns)': {avg_tvd}, 'Average both': {avg_kst_tvd}")
+
+    corr_results, matrix_path, ft_distr_path = evaluate_correlation(real_data, synthetic_data, cfg)
+    _log.info(f"Correlation Evaluation: {corr_results}")
+
+    # density_results = evaluate_high_density(real_data, synthetic_data)
     # print("\nHigh-Density Evaluation:\n", density_results)
+
+    # Log evaluation experiment
+    log_eval_experiment(
+        cfg=cfg, 
+        mle_results=mle_results,
+        avg_wd=avg_wd,
+        avg_jsd=avg_jsd,
+        avg_wd_jsd=avg_wd_jsd,
+        avg_kst=avg_kst,
+        avg_tvd=avg_tvd,
+        avg_kst_tvd=avg_kst_tvd,
+        corr_results=corr_results,
+        matrix_path=matrix_path,
+        ft_distr_path=ft_distr_path
+        )
+    _log.info(f"Eval metrics saved to MLflow server.")
 
 
 if __name__ == "__main__":

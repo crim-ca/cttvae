@@ -1,0 +1,6 @@
+name: ctgan
+
+# TODO
+params:
+  random_state: 42
+  sampling_strategy: 'minority'
