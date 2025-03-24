@@ -1,23 +1,26 @@
-#TODO : follow best practices here : https://crim-ca.atlassian.net/wiki/spaces/CRIMM/pages/8324528/Conda
-name: syngen-env
+name: syngen
 channels: # channels ordered by priority (from most specific to most general/default)
   - pytorch
   - nvidia
   - plotly
   - conda-forge
 dependencies:
-  - python
+  - python=3.11
+  - transformers=4.45.2
+  - datasets
   - jupyter=1
   - jupyterlab
-  - hydra
-  - hydra-submitit-launcher
-  - pytorch
-  - pytorch-cuda
-  - pandas
+  - pytorch=2.4.1
+  - pytorch-cuda=12.4
+  - cudatoolkit
+  - hydra-core=1.3.2
+  - hydra-submitit-launcher=1.2.0
+  - pandas=2.2.3
   - ruff
   - plotly
   - nbstripout
   - pytest
+  - python-dotenv
   - tqdm
   - setuptools
   - pip
@@ -27,4 +30,18 @@ dependencies:
   - numpy
   - scipy
   - imbalanced-learn
-  - mlflow
+  - mlflow=2.17.0
+  - ca-certificates
+  - certifi
+  - openssl
+  - conda-forge::category_encoders
+  - sdmetrics
+  - xgboost
+  - lightgbm
+  - catboost
+  - sdv
+  - pip
+  # - pip:
+  #   - hydra-core
+  #   - hydra-submitit-launcher
+# prefix: /misc/binscratch/devicmi/mambaforge/envs/syngen-env

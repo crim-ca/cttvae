@@ -15,7 +15,6 @@ paths:
   MLE_models_dir: "/misc/data29-bs/syngen01/MLE_models/"
   results_dir: "/misc/data29-bs/syngen01/results/"
   
-
 run_preprocessing: False
 
 run_training: False
@@ -27,8 +26,6 @@ mlflow: True
 sampling:
   method: augment # or replace
   target_distribution: balanced # or original 
-
-my_secret_variable: 843
 
 seed: 42
     
