@@ -2,9 +2,9 @@ import logging
 import hydra
 from omegaconf import OmegaConf
 from omegaconf import DictConfig as Config
-from scripts.datagen import run_training
-from scripts.eval import run_evaluation
-from scripts.preprocess_data import preprocess_data
+from .scripts.datagen import run_training
+from .scripts.eval import run_evaluation
+from .scripts.preprocess_data import preprocess_data
 
 
 log = logging.getLogger(__name__)

@@ -3,6 +3,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
 import logging
+import os
 import joblib
 import hydra
 from omegaconf import DictConfig as Config
@@ -17,7 +18,7 @@ from xgboost import XGBClassifier
 from lightgbm import LGBMClassifier
 from catboost import CatBoostClassifier
 from sklearn.neighbors import NearestNeighbors
-from scripts.my_mlflow import log_eval_experiment
+from .my_mlflow import log_eval_experiment
 
 
 _log = logging.getLogger(__name__)
@@ -47,7 +48,12 @@ classifiers = {
 
 
 def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
-    results = []
+
+    _log.info("Starting MLE evaluation...")
+
+    _log.info(f"Real data shape: {real_data.shape}, Synthetic data shape: {synthetic_data.shape}, Test data shape: {test_data.shape}")
+
+    results = {}
     
     X_real = real_data.drop(columns=[cfg.dataset.target_column])
     y_real = real_data[cfg.dataset.target_column]
@@ -59,6 +65,8 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
     y_test = test_data[cfg.dataset.target_column]
     
     for name, clf in classifiers.items():
+        _log.info(f"Evaluating classifier: {name}") 
+
         balanced_acc_real_arr = np.zeros(n_runs)
         balanced_acc_syn_arr = np.zeros(n_runs)
         
@@ -83,6 +91,8 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
 
         # average results over 'n_runs' runs for each model
         for i in range(n_runs):
+            _log.info(f"  → Run {i + 1}/{n_runs} for {name}")
+
             clf_real = clf.__class__(**clf.get_params())  
             clf_real.fit(X_real, y_real)
             real_preds = clf_real.predict(X_test)
@@ -121,8 +131,24 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
             auc_syn_arr[i] = roc_auc_score(y_test, syn_preds)
 
         # save best models
-        joblib.dump(best_real_model, f'{cfg.paths.MLE_models_dir}{cfg.datagen_method.name}/{cfg.dataset.name}/{name}_best_real_model.pkl')
-        joblib.dump(best_syn_model, f'{cfg.paths.MLE_models_dir}{cfg.datagen_method.name}/{cfg.dataset.name}/{name}_best_synth_model.pkl')
+        model_dir = os.path.join(
+            cfg.paths.MLE_models_dir,
+            cfg.datagen_method.name,
+            cfg.dataset.name
+        )
+        os.makedirs(model_dir, exist_ok=True)
+
+        real_model_path = os.path.join(model_dir, f"{name}_best_real_model.pkl")
+        syn_model_path = os.path.join(model_dir, f"{name}_best_synth_model.pkl")
+
+        _log.info(f"Saving best REAL model for {name} to: {real_model_path}")
+        joblib.dump(best_real_model, real_model_path)
+
+        _log.info(f"Saving best SYNTH model for {name} to: {syn_model_path}")
+        joblib.dump(best_syn_model, syn_model_path)
+
+        #joblib.dump(best_real_model, f'{cfg.paths.MLE_models_dir}{cfg.datagen_method.name}/{cfg.dataset.name}/{name}_best_real_model.pkl')
+        #joblib.dump(best_syn_model, f'{cfg.paths.MLE_models_dir}{cfg.datagen_method.name}/{cfg.dataset.name}/{name}_best_synth_model.pkl')
 
         results.append({
             'Classifier': name,
@@ -160,7 +186,11 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
             'Confusion Matrix of Best Model (Synthetic)': best_syn_cm.tolist(),
         })
 
-    mle_results = pd.DataFrame(results)
+        _log.info(f"Finished evaluating {name}.")
+
+    mle_results = pd.DataFrame(results).T
+    _log.info("MLE evaluation completed successfully.")
+
     return mle_results
 
 
@@ -176,6 +206,7 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
 
 
 def compute_jsd(p, q):
+    _log.debug("Computing Jensen-Shannon Divergence...")
     p = np.array(p)
     q = np.array(q)
 
@@ -192,6 +223,8 @@ def compute_density_error_WD_JSD(real_data, synthetic_data):
     Compute column-wise density estimation error using Wasserstein Distance (WD) for numerical
     columns and the Jensen-Shannon Divergence (JSD) for categorical columns.
     """
+    _log.info("Computing density error with Wasserstein Distance (WD) and Jensen-Shannon Divergence (JSD)...")
+
     errors_wd = []
     errors_jsd = []
     
@@ -225,6 +258,7 @@ def compute_density_error_KST_TVD(real_data, synthetic_data):
     Column-wise density estimation error using Kolmogorov-SirnovTest (KST) for numerical
     columns and the Total Variation Distance (TVD) for categorical columns.
     """
+    _log.info("Computing density error with Kolmogorov-Smirnov Test (KST) and Total Variation Distance (TVD)...")
     errors_kst = []
     errors_tvd = []
     
@@ -247,6 +281,7 @@ def compute_density_error_KST_TVD(real_data, synthetic_data):
 
 
 def compute_pairwise_correlation_error(real_corr, synthetic_corr):
+    _log.info("Computing pairwise correlation error...")
     # error rate for pairwise column correlations
     error_matrix = np.abs(real_corr - synthetic_corr)
     return error_matrix.mean().mean() * 100
@@ -256,6 +291,7 @@ def plot_correlation_error(real_corr, synth_corr, cfg: Config):
     """
     Absolute differences between correlation matrices of real and synthetic datasets
     """
+    _log.info("Plotting correlation error heatmap...")
     error_matrix = np.abs(real_corr - synth_corr)
     plt.figure(figsize=(10, 8))
     sns.heatmap(error_matrix, annot=False, cmap='Reds', cbar=True)
@@ -267,6 +303,7 @@ def plot_correlation_error(real_corr, synth_corr, cfg: Config):
 
 
 def plot_feature_distributions(real_data, synthetic_data, cfg: Config):
+    _log.info("Plotting feature distributions for numerical and categorical columns...")
     num_cols = real_data.select_dtypes(include=[np.number]).columns
     cat_cols = real_data.select_dtypes(exclude=[np.number]).columns
     
@@ -311,6 +348,7 @@ def plot_feature_distributions(real_data, synthetic_data, cfg: Config):
 
 
 def evaluate_correlation(real_data, synthetic_data, cfg: Config):
+    _log.info("Evaluating correlation differences between real and synthetic data...")
     num_cols = ["num__" + col for col in cfg.dataset.preprocess.num_columns]  # add prefix
     real_corr_matrix = real_data[num_cols].corr(method='pearson')  # Pearson correlation matrix
     synth_corr_matrix = synthetic_data[num_cols].corr(method='pearson')
@@ -344,6 +382,8 @@ def compute_high_density(real_data, synthetic_data, cfg: Config):
 
 @hydra.main(version_base=None, config_path='../conf', config_name="datagen")
 def run_evaluation(cfg: Config):
+    _log.info("Starting run_evaluation process...")
+    
     real_data = pd.read_csv(f"{cfg.paths.processed_data_dir}{cfg.dataset.splits.train.path}")
     test_data = pd.read_csv(f"{cfg.paths.processed_data_dir}{cfg.dataset.splits.test.path}")
     synthetic_data = pd.read_csv(f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/{cfg.dataset.synthetic_path}")
