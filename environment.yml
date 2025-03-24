@@ -40,6 +40,8 @@ dependencies:
   - lightgbm
   - catboost
   - sdv
+  - ctgan
+  - tvae
   - pip
   # - pip:
   #   - hydra-core
