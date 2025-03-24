@@ -6,11 +6,9 @@ channels: # channels ordered by priority (from most specific to most general/def
   - plotly
   - conda-forge
 dependencies:
-  - python
+  - python=3.11
   - jupyter=1
   - jupyterlab
-  - hydra
-  - hydra-submitit-launcher
   - pytorch
   - pytorch-cuda
   - pandas
@@ -28,3 +26,10 @@ dependencies:
   - scipy
   - imbalanced-learn
   - mlflow
+  - xgboost #ajouté
+  - lightgbm #ajouté
+  - catboost #ajouté
+  - pip
+  - pip:
+    - hydra-core
+    - hydra-submitit-launcher
