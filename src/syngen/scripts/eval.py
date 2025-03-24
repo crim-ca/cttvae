@@ -150,30 +150,41 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
         #joblib.dump(best_real_model, f'{cfg.paths.MLE_models_dir}{cfg.datagen_method.name}/{cfg.dataset.name}/{name}_best_real_model.pkl')
         #joblib.dump(best_syn_model, f'{cfg.paths.MLE_models_dir}{cfg.datagen_method.name}/{cfg.dataset.name}/{name}_best_synth_model.pkl')
 
-        results[name] = {
-            'Average Balanced Accuracy (Real)': np.mean(balanced_acc_real_arr),
-            'Average Balanced Accuracy (Synthetic)': np.mean(balanced_acc_syn_arr),
-            'Average Balanced Accuracy Diff': np.mean(balanced_acc_syn_arr - balanced_acc_real_arr),
+        results.append({
+            'Classifier': name,
+            'Avg Balanced Accuracy (Real)': np.mean(balanced_acc_real_arr),
+            'Std Balanced Accuracy (Real)': np.std(balanced_acc_real_arr),
+            'Avg Balanced Accuracy (Synthetic)': np.mean(balanced_acc_syn_arr),
+            'Std Balanced Accuracy (Synthetic)': np.std(balanced_acc_syn_arr),
+            'Avg Balanced Accuracy Diff': np.mean(balanced_acc_syn_arr - balanced_acc_real_arr),
 
-            'Average F1 Score (Class 0, Real)': np.mean(f1_score_real_class0_arr),
-            'Average F1 Score (Class 0, Synthetic)': np.mean(f1_score_syn_class0_arr),
-            'Average F1 Score Diff (Class 0)': np.mean(f1_score_syn_class0_arr - f1_score_real_class0_arr),
+            'Avg F1 Score (Class 0, Real)': np.mean(f1_score_real_class0_arr),
+            'Std F1 Score (Class 0, Real)': np.std(f1_score_real_class0_arr),
+            'Avg F1 Score (Class 0, Synthetic)': np.mean(f1_score_syn_class0_arr),
+            'Std F1 Score (Class 0, Synthetic)': np.std(f1_score_syn_class0_arr),
+            'Avg F1 Score Diff (Class 0)': np.mean(f1_score_syn_class0_arr - f1_score_real_class0_arr),
 
-            'Average F1 Score (Class 1, Real)': np.mean(f1_score_real_class1_arr),
-            'Average F1 Score (Class 1, Synthetic)': np.mean(f1_score_syn_class1_arr),
-            'Average F1 Score Diff (Class 1)': np.mean(f1_score_syn_class1_arr - f1_score_real_class1_arr),
+            'Avg F1 Score (Class 1, Real)': np.mean(f1_score_real_class1_arr),
+            'Std F1 Score (Class 1, Real)': np.std(f1_score_real_class1_arr),
+            'Avg F1 Score (Class 1, Synthetic)': np.mean(f1_score_syn_class1_arr),
+            'Std F1 Score (Class 1, Synthetic)': np.std(f1_score_syn_class1_arr),
+            'Avg F1 Score Diff (Class 1)': np.mean(f1_score_syn_class1_arr - f1_score_real_class1_arr),
 
-            'Average F1 Score (Real)': np.mean(f1_score_real_arr),
-            'Average F1 Score (Synthetic)': np.mean(f1_score_syn_arr),
-            'Average F1 Score Diff': np.mean(f1_score_syn_arr - f1_score_real_arr),
+            'Avg F1 Score (Real)': np.mean(f1_score_real_arr),
+            'Std F1 Score (Real)': np.std(f1_score_real_arr),
+            'Avg F1 Score (Synthetic)': np.mean(f1_score_syn_arr),
+            'Std F1 Score (Synthetic)': np.std(f1_score_syn_arr),
+            'Avg F1 Score Diff': np.mean(f1_score_syn_arr - f1_score_real_arr),
 
-            'Average AUC-ROC (Real)': np.mean(auc_real_arr),
-            'Average AUC-ROC (Synthetic)': np.mean(auc_syn_arr),
-            'Average AUC-ROC Diff': np.mean(auc_syn_arr - auc_real_arr),
+            'Avg AUC-ROC (Real)': np.mean(auc_real_arr),
+            'Std AUC-ROC (Real)': np.std(auc_real_arr),
+            'Avg AUC-ROC (Synthetic)': np.mean(auc_syn_arr),
+            'Std AUC-ROC (Synthetic)': np.std(auc_syn_arr),
+            'Avg AUC-ROC Diff': np.mean(auc_syn_arr - auc_real_arr),
 
             'Confusion Matrix of Best Model (Real)': best_real_cm.tolist(),
             'Confusion Matrix of Best Model (Synthetic)': best_syn_cm.tolist(),
-        }
+        })
 
         _log.info(f"Finished evaluating {name}.")
 
@@ -409,21 +420,22 @@ def run_evaluation(cfg: Config):
     # density_results = evaluate_high_density(real_data, synthetic_data)
     # print("\nHigh-Density Evaluation:\n", density_results)
 
-    # Log evaluation experiment
-    log_eval_experiment(
-        cfg=cfg, 
-        mle_results=mle_results,
-        avg_wd=avg_wd,
-        avg_jsd=avg_jsd,
-        avg_wd_jsd=avg_wd_jsd,
-        avg_kst=avg_kst,
-        avg_tvd=avg_tvd,
-        avg_kst_tvd=avg_kst_tvd,
-        corr_results=corr_results,
-        matrix_path=matrix_path,
-        ft_distr_path=ft_distr_path
-        )
-    _log.info(f"Eval metrics saved to MLflow server.")
+    if (cfg.mlflow):
+        # Log evaluation experiment
+        log_eval_experiment(
+            cfg=cfg, 
+            mle_results=mle_results,
+            avg_wd=avg_wd,
+            avg_jsd=avg_jsd,
+            avg_wd_jsd=avg_wd_jsd,
+            avg_kst=avg_kst,
+            avg_tvd=avg_tvd,
+            avg_kst_tvd=avg_kst_tvd,
+            corr_results=corr_results,
+            matrix_path=matrix_path,
+            ft_distr_path=ft_distr_path
+            )
+        _log.info(f"Eval metrics saved to MLflow server.")
 
 
 if __name__ == "__main__":
