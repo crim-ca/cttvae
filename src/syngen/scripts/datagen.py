@@ -7,9 +7,9 @@ from omegaconf import DictConfig as Config
 import pandas as pd
 import logging
 from collections import Counter
-from scripts.my_mlflow import log_training_experiment
-sys.path.insert(1, '/home/devicmi/projets/syngen/syngen01/src/')
-from syngen.models.datagen_methods import *
+from .my_mlflow import log_training_experiment
+# sys.path.insert(1, '/home/devicmi/projets/syngen/syngen01/src/')
+from src.syngen.models.datagen_methods import *
 
 
 _log = logging.getLogger(__name__)
@@ -69,9 +69,20 @@ def run_training(cfg:Config) -> None:
     synthetic_data = pd.concat([X_resampled, y_resampled], axis=1)
 
     # save synthetic data
-    temp_dir = f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/{cfg.dataset.synthetic_path}"
-    os.makedirs(temp_dir, exist_ok=True)
-    synthetic_data.to_csv(temp_dir, index=False)
+    out_dir = os.path.join(
+        cfg.paths.synth_data_dir,
+        cfg.datagen_method.name
+        )
+    
+    os.makedirs(out_dir, exist_ok=True)
+
+    out_file = os.path.join(out_dir, cfg.dataset.synthetic_path)
+    synthetic_data.to_csv(out_file, index=False)
+    _log.info(f"Synthetic data saved to {out_file}")
+
+    #temp_dir = f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/{cfg.dataset.synthetic_path}"
+    #os.makedirs(temp_dir, exist_ok=True)
+    #synthetic_data.to_csv(temp_dir, index=False)
     
 
 if __name__ == "__main__":
