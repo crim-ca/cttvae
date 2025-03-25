@@ -1,7 +1,7 @@
 defaults:
   - _self_
   - dataset: churn_modelling
-  - datagen_method: smote
+  - datagen_method: ctgan
   # experiment configs allow for version control of specific hyperparameters
   # e.g. best hyperparameters for given model and datamodule
   # - experiment: oversampling
@@ -19,9 +19,9 @@ run_preprocessing: False
 
 run_training: True
 
-run_eval: True
+run_eval: False
 
-mlflow: False
+mlflow: True
 
 sampling:
   method: augment # or replace

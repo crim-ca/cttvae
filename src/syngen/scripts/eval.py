@@ -53,7 +53,7 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
 
     _log.info(f"Real data shape: {real_data.shape}, Synthetic data shape: {synthetic_data.shape}, Test data shape: {test_data.shape}")
 
-    results = {}
+    results = []
     
     X_real = real_data.drop(columns=[cfg.dataset.target_column])
     y_real = real_data[cfg.dataset.target_column]

@@ -1,6 +1,14 @@
 from sklearn.utils import resample
 from imblearn.over_sampling import RandomOverSampler, SMOTE
-from sdv import ctgan, TVAE
+from ctgan import CTGAN
+import pandas as pd
+import os
+import logging
+from omegaconf import DictConfig as Config
+from collections import Counter
+
+
+_log = logging.getLogger(__name__)
 
 
 class RandomOverSampling:
@@ -20,33 +28,42 @@ class Smote:
         self.random_state = random_state
         self.sampler = SMOTE(sampling_strategy=sampling_strategy, random_state=random_state)
 
-    def generate(self, X, y):
+    def generate(self, cfg:Config, df):
+        X = df.drop(columns=[cfg.dataset.target_column])
+        y = df[cfg.dataset.target_column]
+        _log.info(Counter(y))
         X_resampled, y_resampled = self.sampler.fit_resample(X, y)
-        return X_resampled, y_resampled
+        _log.info(Counter(y_resampled))
+        synthetic_data = pd.concat([X_resampled, y_resampled], axis=1)
+        return synthetic_data
 
 
 class CTGANGenerator:
-    def __init__(self, epochs=300, batch_size=500):
+    def __init__(self, epochs, batch_size, verbose=True, pac=1):
         self.epochs = epochs
         self.batch_size = batch_size
+        self.pac = pac
+        self.verbose = verbose
         self.model = None
+        self.losses = []
 
     def fit(self, X):
-        self.model = ctgan(epochs=self.epochs, batch_size=self.batch_size)
+        self.model = CTGAN(epochs=self.epochs, batch_size=self.batch_size, pac=self.pac, verbose=self.verbose)
         self.model.fit(X)
 
-    def generate(self, num_samples):
-        return self.model.sample(num_samples) if self.model else None
+    def generate(self, cfg, df):
+        pass
 
-class TVAEGenerator:
-    def __init__(self, epochs=300, batch_size=500):
-        self.epochs = epochs
-        self.batch_size = batch_size
-        self.model = None
 
-    def fit(self, X):
-        self.model = TVAE(epochs=self.epochs, batch_size=self.batch_size)
-        self.model.fit(X)
+# class TVAEGenerator:
+#     def __init__(self, epochs=300, batch_size=500):
+#         self.epochs = epochs
+#         self.batch_size = batch_size
+#         self.model = None
 
-    def generate(self, num_samples):
-        return self.model.sample(num_samples) if self.model else None
+#     def fit(self, X):
+#         self.model = TVAE(epochs=self.epochs, batch_size=self.batch_size)
+#         self.model.fit(X)
+
+#     def generate(self, num_samples):
+#         return self.model.sample(num_samples) if self.model else None

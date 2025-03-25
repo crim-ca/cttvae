@@ -6,7 +6,6 @@ from omegaconf import OmegaConf
 from omegaconf import DictConfig as Config
 import pandas as pd
 import logging
-from collections import Counter
 from .my_mlflow import log_training_experiment
 # sys.path.insert(1, '/home/devicmi/projets/syngen/syngen01/src/')
 from src.syngen.models.datagen_methods import *
@@ -36,8 +35,8 @@ def instantiate_datagen_method(name, params):
         return RandomOverSampling(**params)
     elif name == "smote":
         return Smote(**params)
-    # elif name == "ctgan":
-    #     return CTGANGenerator(**params)
+    elif name == "ctgan":
+        return CTGANGenerator(**params)
     # elif name == "tvae":
     #     return CTGANGenerator(**params)
     else:
@@ -52,47 +51,39 @@ def run_training(cfg:Config) -> None:
 
     real_data = pd.read_csv(f"{cfg.paths.processed_data_dir}{cfg.dataset.splits.train.path}")
 
-    X_train = real_data.drop(columns=[cfg.dataset.target_column])
-    y_train = real_data[cfg.dataset.target_column]
-
     datagen_method  = instantiate_datagen_method(name=cfg.datagen_method.name, params=cfg.datagen_method.params)
 
     # Train model (if applicable)
     if hasattr(datagen_method, "fit"):
-        # TODO: add training method
         datagen_method.fit(real_data)
+
+        # Create model save directory
+        model_save_dir = os.path.join(cfg.paths.datagen_methods_dir, cfg.datagen_method.name)
+        os.makedirs(model_save_dir, exist_ok=True)
 
         if (cfg.mlflow):
             # Log training experiment
             log_training_experiment(cfg, datagen_method)
-            _log.info(f"Training metrics saved to MLflow server.")
+            _log.info(f"{cfg.datagen_method.name} training metrics saved to MLflow server.")
 
-        datagen_method.generate(1000)
 
-    else:
-        # Generate synthetic data
-        _log.info(Counter(y_train))
-        X_resampled, y_resampled = datagen_method.generate(X_train, y_train)
-        _log.info(Counter(y_resampled))
-
-        synthetic_data = pd.concat([X_resampled, y_resampled], axis=1)
+    # Generate synthetic data
+    synthetic_data = datagen_method.generate(cfg, real_data)
 
     # save synthetic data
-    out_dir = os.path.join(
-        cfg.paths.synth_data_dir,
-        cfg.datagen_method.name
-        )
-    
+    out_dir = os.path.join(cfg.paths.synth_data_dir, cfg.datagen_method.name)
     os.makedirs(out_dir, exist_ok=True)
 
     out_file = os.path.join(out_dir, cfg.dataset.synthetic_path)
     synthetic_data.to_csv(out_file, index=False)
     _log.info(f"Synthetic data saved to {out_file}")
 
-    #temp_dir = f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/{cfg.dataset.synthetic_path}"
-    #os.makedirs(temp_dir, exist_ok=True)
-    #synthetic_data.to_csv(temp_dir, index=False)
+
+    # temp_dir = f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/{cfg.dataset.synthetic_path}"
+    # os.makedirs(temp_dir, exist_ok=True)
+    # synthetic_data.to_csv(temp_dir, index=False)
     
 
 if __name__ == "__main__":
     run_training()
+    

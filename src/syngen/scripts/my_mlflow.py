@@ -1,4 +1,5 @@
 import os
+import matplotlib.pyplot as plt
 import mlflow
 import re
 import logging
@@ -62,7 +63,47 @@ def get_next_version_number(experiment_name):
         return 1  # Fallback to version_1
 
 
+def log_artifact_with_info(file_path, description):
+    if os.path.exists(file_path):
+        mlflow.log_artifact(file_path)
+        _log.info(f"{description} saved to MLflow artifacts.")
+    else:
+        _log.warning(f"File not found: {file_path}. Skipping artifact logging.")
+
+
+def log_csv(file_dir, file_name, description):
+    file_path = os.path.join(file_dir, file_name)
+    log_artifact_with_info(file_path, description)
+
+
 # ------------------ DATA GENERATION EXPERIMENT ------------------ #
+
+def log_ctgan_metrics(datagen_method, save_path):
+    loss_df = datagen_method.model.__dict__["loss_values"]
+
+    loss_csv_path = f"{save_path}/training_loss.csv"
+    loss_df.to_csv(loss_csv_path, index=False)
+    log_artifact_with_info(loss_csv_path, "Training metrics dataframe")
+
+    for _, row in loss_df.iterrows():
+        epoch = int(row["Epoch"])
+        mlflow.log_metric("generator_loss", row["Generator Loss"], step=epoch)
+        mlflow.log_metric("discriminator_loss", row["Discriminator Loss"], step=epoch)
+
+    plt.plot(loss_df["Epoch"], loss_df["Generator Loss"], label="Generator Loss")
+    plt.plot(loss_df["Epoch"], loss_df["Discriminator Loss"], label="Discriminator Loss")
+    plt.xlabel("Epoch")
+    plt.ylabel("Loss")
+    plt.title("Training Loss per Epoch")
+    plt.legend()
+    plt.grid(True)
+    plt.tight_layout()
+
+    loss_plot_path = f"{save_path}/loss_plot.png"
+    plt.savefig(loss_plot_path)
+    log_artifact_with_info(loss_plot_path, "Training plots")
+    plt.close()
+
 
 def log_training_experiment(cfg:Config, datagen_method):
     """
@@ -82,33 +123,24 @@ def log_training_experiment(cfg:Config, datagen_method):
             "dataset_name": cfg.dataset.name,
             "generation_method": cfg.datagen_method.name,
             "seed": cfg.seed,
-            "loss": 0.0,
-            **cfg.datagen_method.params  # Log all parameters/hyperparameters
+            **cfg.datagen_method.params
         })
 
-        # Save & log the model if applicable
-        if hasattr(datagen_method, "save"):
-            model_dir = os.path.join(cfg.paths.datagen_methods_dir, cfg.datagen_method.name)
-            os.makedirs(model_dir, exist_ok=True)
-            datagen_method.save(model_dir)
-            mlflow.log_artifacts(model_dir, cfg.datagen_method.name)
-            _log.info(f"'{cfg.datagen_method.name}' saved to :{cfg.paths.datagen_methods_dir}")
+        model_dir = os.path.join(cfg.paths.datagen_methods_dir, f"{cfg.datagen_method.name}/{cfg.dataset.name}")
+        os.makedirs(model_dir, exist_ok=True)
+        model_path = os.path.join(model_dir, f"{cfg.datagen_method.name}.pkl")
+        datagen_method.model.save(model_path)
+        log_artifact_with_info(model_path, f"'{cfg.datagen_method.name}'")
+
+        # log original train and test datasets
+        log_csv(cfg.paths.processed_data_dir, cfg.dataset.splits.train.path, "Original train data")
+        log_csv(cfg.paths.processed_data_dir, cfg.dataset.splits.test.path, "Original test data")
+
+        if cfg.datagen_method.name == "ctgan":
+            log_ctgan_metrics(datagen_method, model_dir)
 
 
 # ------------------ EVALUATION EXPERIMENT ------------------ #
-
-def log_artifact_with_info(file_path, description):
-    if os.path.exists(file_path):
-        mlflow.log_artifact(file_path)
-        _log.info(f"{description} saved to MLflow artifacts.")
-    else:
-        _log.warning(f"File not found: {file_path}. Skipping artifact logging.")
-    
-
-def log_csv(file_dir, file_name, description):
-    file_path = os.path.join(file_dir, file_name)
-    log_artifact_with_info(file_path, description)
-
 
 def log_eval_experiment(cfg:Config, mle_results, avg_wd, avg_jsd, avg_wd_jsd, avg_kst, avg_tvd, avg_kst_tvd, corr_results, matrix_path, ft_distr_path):
     experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_seed{cfg.seed}_eval"

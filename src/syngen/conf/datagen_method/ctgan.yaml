@@ -1,6 +1,8 @@
 name: ctgan
 
-# TODO
+model_filename: ctgan.pkl
+
+# TODO: add time etc
 params:
-  random_state: 42
-  sampling_strategy: 'minority'
+  epochs: 10
+  batch_size: 128
