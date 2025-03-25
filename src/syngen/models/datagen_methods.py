@@ -57,7 +57,43 @@ class CTGANGenerator:
         self.model.fit(X)
 
     def generate(self, cfg, df):
-        pass
+        model_path = os.path.join(cfg.paths.datagen_methods_dir, f"{cfg.datagen_method.name}/{cfg.dataset.name}", cfg.datagen_method.model_filename)
+        self.model = CTGANSynthesizer.load(model_path)
+        target_col = cfg.dataset.target_column
+        class_counts = df[target_col].value_counts()
+        # max_class = class_counts.idxmax()
+        max_count = class_counts.max()
+
+        balanced_samples = []
+
+        for cls in class_counts.index:
+            n_to_generate = max_count - class_counts[cls]
+            print(n_to_generate)
+            if n_to_generate > 0:
+                try:
+                    condition = Condition(
+                        column_values={target_col: cls},
+                        num_rows=n_to_generate
+                    )
+
+                    samples = self.model.sample_from_conditions(
+                        conditions=[condition]
+                    )
+
+                    balanced_samples.append(samples)
+
+                except Exception as e:
+                    _log.warning(f"Conditional generation for class {cls} failed: {e}")
+
+        print(balanced_samples)
+        if balanced_samples:
+            balanced_df = pd.concat(balanced_samples, axis=0).reset_index(drop=True)
+            synthetic_data = pd.concat([df, balanced_df], axis=0).reset_index(drop=True)
+            synthetic_data_path = os.path.join(cfg.paths.synth_data_dir, f"{cfg.datagen_method.name}/")
+            _log.info(f"Balanced synthetic data saved to: {synthetic_data_path}")
+            return synthetic_data
+        
+        return None
 
 
 # class TVAEGenerator:

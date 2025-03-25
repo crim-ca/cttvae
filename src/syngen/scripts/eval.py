@@ -188,7 +188,7 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
 
         _log.info(f"Finished evaluating {name}.")
 
-    mle_results = pd.DataFrame(results).T
+    mle_results = pd.DataFrame(results)#.T
     _log.info("MLE evaluation completed successfully.")
 
     return mle_results
@@ -405,7 +405,13 @@ def run_evaluation(cfg: Config):
 
     # Run evaluation
     mle_results = evaluate_mle(real_data, synthetic_data, test_data, cfg)
-    mle_results.to_csv(f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/mle_score.csv", index=True)
+    mle_dir = os.path.join(
+        cfg.paths.results_dir,
+        cfg.datagen_method.name,
+        cfg.dataset.name
+    )
+    os.makedirs(mle_dir, exist_ok=True)
+    mle_results.to_csv(f"{mle_dir}/mle_score.csv", index=True)
     _log.info(f"MLE scores calculated")
 
     avg_wd, avg_jsd, avg_wd_jsd = compute_density_error_WD_JSD(real_data, synthetic_data)
