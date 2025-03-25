@@ -6,6 +6,9 @@ import os
 import logging
 from omegaconf import DictConfig as Config
 from collections import Counter
+from sdv.single_table import CTGANSynthesizer
+from sdv.sampling import Condition
+from sdv.metadata import SingleTableMetadata
 
 
 _log = logging.getLogger(__name__)
@@ -39,7 +42,7 @@ class Smote:
 
 
 class CTGANGenerator:
-    def __init__(self, epochs, batch_size, verbose=True, pac=1):
+    def __init__(self, epochs, batch_size, pac=1, verbose=True):
         self.epochs = epochs
         self.batch_size = batch_size
         self.pac = pac
@@ -48,7 +51,9 @@ class CTGANGenerator:
         self.losses = []
 
     def fit(self, X):
-        self.model = CTGAN(epochs=self.epochs, batch_size=self.batch_size, pac=self.pac, verbose=self.verbose)
+        metadata = SingleTableMetadata()
+        metadata.detect_from_dataframe(X)
+        self.model = CTGANSynthesizer(metadata, epochs=self.epochs, batch_size=self.batch_size, pac=self.pac, verbose=self.verbose)
         self.model.fit(X)
 
     def generate(self, cfg, df):

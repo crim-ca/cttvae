@@ -79,7 +79,7 @@ def log_csv(file_dir, file_name, description):
 # ------------------ DATA GENERATION EXPERIMENT ------------------ #
 
 def log_ctgan_metrics(datagen_method, save_path):
-    loss_df = datagen_method.model.__dict__["loss_values"]
+    loss_df = datagen_method.model.get_loss_values() # __dict__["loss_values"]
 
     loss_csv_path = f"{save_path}/training_loss.csv"
     loss_df.to_csv(loss_csv_path, index=False)
@@ -90,19 +90,21 @@ def log_ctgan_metrics(datagen_method, save_path):
         mlflow.log_metric("generator_loss", row["Generator Loss"], step=epoch)
         mlflow.log_metric("discriminator_loss", row["Discriminator Loss"], step=epoch)
 
-    plt.plot(loss_df["Epoch"], loss_df["Generator Loss"], label="Generator Loss")
-    plt.plot(loss_df["Epoch"], loss_df["Discriminator Loss"], label="Discriminator Loss")
-    plt.xlabel("Epoch")
-    plt.ylabel("Loss")
-    plt.title("Training Loss per Epoch")
-    plt.legend()
-    plt.grid(True)
-    plt.tight_layout()
+    # plt.plot(loss_df["Epoch"], loss_df["Generator Loss"], label="Generator Loss")
+    # plt.plot(loss_df["Epoch"], loss_df["Discriminator Loss"], label="Discriminator Loss")
+    # plt.xlabel("Epoch")
+    # plt.ylabel("Loss")
+    # plt.title("Training Loss per Epoch")
+    # plt.legend()
+    # plt.grid(True)
+    # plt.tight_layout()
+
+    fig = datagen_method.model.get_loss_values_plot()
 
     loss_plot_path = f"{save_path}/loss_plot.png"
-    plt.savefig(loss_plot_path)
+    fig.write_image(loss_plot_path)
     log_artifact_with_info(loss_plot_path, "Training plots")
-    plt.close()
+    # plt.close()
 
 
 def log_training_experiment(cfg:Config, datagen_method):
