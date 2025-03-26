@@ -1,5 +1,7 @@
 name: tvae
 
+model_filename: tvae.pkl
+
 # TODO: add time etc
 params:
   epochs: 10

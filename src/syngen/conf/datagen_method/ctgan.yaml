@@ -1,5 +1,7 @@
 name: ctgan
 
+model_filename: ctgan.pkl
+
 # TODO: add time etc
 params:
   epochs: 10
