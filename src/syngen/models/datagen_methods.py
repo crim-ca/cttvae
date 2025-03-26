@@ -6,7 +6,7 @@ import os
 import logging
 from omegaconf import DictConfig as Config
 from collections import Counter
-from sdv.single_table import CTGANSynthesizer
+from sdv.single_table import CTGANSynthesizer, TVAESynthesizer
 from sdv.sampling import Condition
 from sdv.metadata import SingleTableMetadata
 
@@ -96,15 +96,18 @@ class CTGANGenerator:
         return None
 
 
-# class TVAEGenerator:
-#     def __init__(self, epochs=300, batch_size=500):
-#         self.epochs = epochs
-#         self.batch_size = batch_size
-#         self.model = None
+class TVAEGenerator:
+    def __init__(self, epochs, batch_size, verbose=True):
+        self.epochs = epochs
+        self.batch_size = batch_size
+        self.verbose = verbose
+        self.model = None
 
-#     def fit(self, X):
-#         self.model = TVAE(epochs=self.epochs, batch_size=self.batch_size)
-#         self.model.fit(X)
+    def fit(self, X):
+        metadata = SingleTableMetadata()
+        metadata.detect_from_dataframe(X)
+        self.model = TVAESynthesizer(metadata, epochs=self.epochs, batch_size=self.batch_size, verbose=self.verbose)
+        self.model.fit(X)
 
-#     def generate(self, num_samples):
-#         return self.model.sample(num_samples) if self.model else None
+    def generate(self, num_samples):
+        return self.model.sample(num_samples) if self.model else None

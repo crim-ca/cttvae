@@ -107,6 +107,31 @@ def log_ctgan_metrics(datagen_method, save_path):
     # plt.close()
 
 
+def log_tvae_metrics(datagen_method, save_path):
+    loss_df = datagen_method.model.get_loss_values()
+
+    loss_csv_path = f"{save_path}/training_loss.csv"
+    loss_df.to_csv(loss_csv_path, index=False)
+    log_artifact_with_info(loss_csv_path, "Training metrics dataframe")
+
+    for _, row in loss_df.iterrows():
+        epoch = int(row["Epoch"])
+        mlflow.log_metric("loss", row["Loss"], step=epoch)
+
+    plt.plot(loss_df["Epoch"], loss_df["Loss"], label="Loss")
+    plt.xlabel("Epoch")
+    plt.ylabel("Loss")
+    plt.title("Training Loss per Epoch")
+    plt.legend()
+    plt.grid(True)
+    plt.tight_layout()
+
+    loss_plot_path = f"{save_path}/loss_plot.png"
+    plt.savefig(loss_plot_path)
+    log_artifact_with_info(loss_plot_path, "Training plots")
+    plt.close()
+
+
 def log_training_experiment(cfg:Config, datagen_method):
     """
     Logs for data generation methods training.
@@ -125,6 +150,7 @@ def log_training_experiment(cfg:Config, datagen_method):
             "dataset_name": cfg.dataset.name,
             "generation_method": cfg.datagen_method.name,
             "seed": cfg.seed,
+            **datagen_method.model.get_parameters(),
             **cfg.datagen_method.params
         })
 
@@ -140,6 +166,8 @@ def log_training_experiment(cfg:Config, datagen_method):
 
         if cfg.datagen_method.name == "ctgan":
             log_ctgan_metrics(datagen_method, model_dir)
+        elif cfg.datagen_method.name == "tvae":
+            log_tvae_metrics(datagen_method, model_dir)
 
 
 # ------------------ EVALUATION EXPERIMENT ------------------ #

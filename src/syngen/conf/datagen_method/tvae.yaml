@@ -1,7 +1,6 @@
 name: tvae
-description: Oversample the minority class using TVAE
 
-# TODO
+# TODO: add time etc
 params:
-  random_state: 42
-  sampling_strategy: 'minority'
+  epochs: 10
+  batch_size: 128

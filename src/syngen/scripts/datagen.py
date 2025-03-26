@@ -37,8 +37,8 @@ def instantiate_datagen_method(name, params):
         return Smote(**params)
     elif name == "ctgan":
         return CTGANGenerator(**params)
-    # elif name == "tvae":
-    #     return CTGANGenerator(**params)
+    elif name == "tvae":
+        return TVAEGenerator(**params)
     else:
         raise ValueError(f"Unknown generator method: {name}")
 
@@ -86,4 +86,3 @@ def run_training(cfg:Config) -> None:
 
 if __name__ == "__main__":
     run_training()
-    
