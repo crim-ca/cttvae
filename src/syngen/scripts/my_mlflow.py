@@ -79,7 +79,7 @@ def log_csv(file_dir, file_name, description):
 
 # ------------------ DATA GENERATION EXPERIMENT ------------------ #
 
-def log_ctgan_metrics(datagen_method, save_path):
+def log_gan_metrics(datagen_method, save_path):
     loss_df = datagen_method.model.get_loss_values() # __dict__["loss_values"]
 
     loss_csv_path = f"{save_path}/training_loss.csv"
@@ -96,7 +96,6 @@ def log_ctgan_metrics(datagen_method, save_path):
     loss_plot_path = f"{save_path}/loss_plot.png"
     fig.write_image(loss_plot_path)
     log_artifact_with_info(loss_plot_path, "Training plots")
-    # plt.close()
 
 
 def log_tvae_metrics(datagen_method, save_path):
@@ -191,7 +190,7 @@ def log_training_experiment(cfg:Config, datagen_method):
         log_csv(cfg.paths.processed_data_dir, cfg.dataset.splits.test.path, "Original test data")
 
         if cfg.datagen_method.name == "ctgan" or cfg.datagen_method.name == "copulagan":
-            log_ctgan_metrics(datagen_method, model_dir)
+            log_gan_metrics(datagen_method, model_dir)
         elif cfg.datagen_method.name == "tvae":
             log_tvae_metrics(datagen_method, model_dir)
         # elif cfg.datagen_method.name == "tabddpm":
