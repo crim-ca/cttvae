@@ -1,4 +1,5 @@
 import os
+import pandas as pd
 import matplotlib.pyplot as plt
 import mlflow
 import re
@@ -90,15 +91,6 @@ def log_ctgan_metrics(datagen_method, save_path):
         mlflow.log_metric("generator_loss", row["Generator Loss"], step=epoch)
         mlflow.log_metric("discriminator_loss", row["Discriminator Loss"], step=epoch)
 
-    # plt.plot(loss_df["Epoch"], loss_df["Generator Loss"], label="Generator Loss")
-    # plt.plot(loss_df["Epoch"], loss_df["Discriminator Loss"], label="Discriminator Loss")
-    # plt.xlabel("Epoch")
-    # plt.ylabel("Loss")
-    # plt.title("Training Loss per Epoch")
-    # plt.legend()
-    # plt.grid(True)
-    # plt.tight_layout()
-
     fig = datagen_method.model.get_loss_values_plot()
 
     loss_plot_path = f"{save_path}/loss_plot.png"
@@ -132,6 +124,27 @@ def log_tvae_metrics(datagen_method, save_path):
     plt.close()
 
 
+# def log_tabddpm_metrics(datagen_method, save_path):
+#     loss_df = datagen_method.trainer.loss_history
+    
+#     loss_csv_path = f"{save_path}/training_loss.csv"
+#     loss_df.to_csv(loss_csv_path, index=False)
+#     log_artifact_with_info(loss_csv_path, "Training metrics dataframe")
+
+#     plt.plot(loss_df["step"], loss_df["loss"], label="loss")
+#     plt.xlabel("step")
+#     plt.ylabel("loss")
+#     plt.title("Training Loss per 100 Steps")
+#     plt.legend()
+#     plt.grid(True)
+#     plt.tight_layout()
+
+#     loss_plot_path = f"{save_path}/loss_plot.png"
+#     plt.savefig(loss_plot_path)
+#     log_artifact_with_info(loss_plot_path, "Training plots")
+#     plt.close()
+
+
 def log_training_experiment(cfg:Config, datagen_method):
     """
     Logs for data generation methods training.
@@ -146,28 +159,43 @@ def log_training_experiment(cfg:Config, datagen_method):
 
     with mlflow.start_run(run_name=run_name):
         # Log parameters
+        # if cfg.datagen_method.name != "tabddpm":
+        #     mlflow.log_params({
+        #         "dataset_name": cfg.dataset.name,
+        #         "generation_method": cfg.datagen_method.name,
+        #         "seed": cfg.seed,
+        #         **datagen_method.model.get_parameters(),
+        #         **cfg.datagen_method.params
+        #     })
+        #     model_dir = os.path.join(cfg.paths.datagen_methods_dir, f"{cfg.datagen_method.name}/{cfg.dataset.name}")
+        #     os.makedirs(model_dir, exist_ok=True)
+        #     model_path = os.path.join(model_dir, f"{cfg.datagen_method.name}.pkl")
+        #     datagen_method.model.save(model_path)
+        #     log_artifact_with_info(model_path, f"'{cfg.datagen_method.name}'")
+        # else:
         mlflow.log_params({
             "dataset_name": cfg.dataset.name,
             "generation_method": cfg.datagen_method.name,
             "seed": cfg.seed,
-            **datagen_method.model.get_parameters(),
             **cfg.datagen_method.params
         })
-
         model_dir = os.path.join(cfg.paths.datagen_methods_dir, f"{cfg.datagen_method.name}/{cfg.dataset.name}")
         os.makedirs(model_dir, exist_ok=True)
         model_path = os.path.join(model_dir, f"{cfg.datagen_method.name}.pkl")
-        datagen_method.model.save(model_path)
-        log_artifact_with_info(model_path, f"'{cfg.datagen_method.name}'")
+        datagen_method.save(model_path)
+        log_artifact_with_info(model_path, f"Saved {cfg.datagen_method.name} model")
+
 
         # log original train and test datasets
         log_csv(cfg.paths.processed_data_dir, cfg.dataset.splits.train.path, "Original train data")
         log_csv(cfg.paths.processed_data_dir, cfg.dataset.splits.test.path, "Original test data")
 
-        if cfg.datagen_method.name == "ctgan":
+        if cfg.datagen_method.name == "ctgan" or cfg.datagen_method.name == "copulagan":
             log_ctgan_metrics(datagen_method, model_dir)
         elif cfg.datagen_method.name == "tvae":
             log_tvae_metrics(datagen_method, model_dir)
+        # elif cfg.datagen_method.name == "tabddpm":
+        #     log_tabddpm_metrics(datagen_method, model_dir)
 
 
 # ------------------ EVALUATION EXPERIMENT ------------------ #

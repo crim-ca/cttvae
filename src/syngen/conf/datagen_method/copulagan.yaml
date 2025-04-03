@@ -1,0 +1,8 @@
+name: copulagan
+
+model_filename: copulagan.pkl
+
+# TODO: add time etc
+params:
+  epochs: 10
+  batch_size: 128

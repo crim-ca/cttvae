@@ -3,4 +3,4 @@ description: Randomly oversample the minority class.
 
 params:
   random_state: 42
-  sampling_strategy: 'minority'
+  sampling_strategy: 'minority' # or 'not majority', 'all'

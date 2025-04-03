@@ -8,7 +8,7 @@ import pandas as pd
 import logging
 from .my_mlflow import log_training_experiment
 # sys.path.insert(1, '/home/devicmi/projets/syngen/syngen01/src/')
-from src.syngen.models.datagen_methods import *
+from src.syngen.baselines.datagen_methods import *
 
 
 _log = logging.getLogger(__name__)
@@ -39,6 +39,12 @@ def instantiate_datagen_method(name, params):
         return CTGANGenerator(**params)
     elif name == "tvae":
         return TVAEGenerator(**params)
+    elif name == "copulagan":
+        return CopulaGANGenerator(**params)
+    # elif name == "tabddpm":
+    #     return TabDDPMGenerator()
+    # elif name == "tabdiff":
+    #     return TabDiffGenerator(**params)
     else:
         raise ValueError(f"Unknown generator method: {name}")
 
@@ -52,10 +58,13 @@ def run_training(cfg:Config) -> None:
     real_data = pd.read_csv(f"{cfg.paths.processed_data_dir}{cfg.dataset.splits.train.path}")
 
     datagen_method  = instantiate_datagen_method(name=cfg.datagen_method.name, params=cfg.datagen_method.params)
+    _log.info(f"Generator method '{cfg.datagen_method.name}' instantiated.")
 
     # Train model (if applicable)
     if hasattr(datagen_method, "fit"):
+        _log.info(f"Training '{cfg.datagen_method.name}' model...")
         datagen_method.fit(real_data)
+        _log.info(f"'{cfg.datagen_method.name}' model trained.")
 
         # Create model save directory
         model_save_dir = os.path.join(cfg.paths.datagen_methods_dir, cfg.datagen_method.name)
@@ -68,7 +77,9 @@ def run_training(cfg:Config) -> None:
 
 
     # Generate synthetic data
+    _log.info(f"Generating synthetic data using '{cfg.datagen_method.name}' method...")
     synthetic_data = datagen_method.generate(cfg, real_data)
+    _log.info(f"'{cfg.datagen_method.name}' synthetic data generated.")
 
     # save synthetic data
     out_dir = os.path.join(cfg.paths.synth_data_dir, cfg.datagen_method.name)
