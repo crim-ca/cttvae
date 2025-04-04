@@ -1,32 +1,13 @@
 import hydra
-import sys
 import os
-from pathlib import Path
-from omegaconf import OmegaConf
 from omegaconf import DictConfig as Config
 import pandas as pd
 import logging
 from .my_mlflow import log_training_experiment
-# sys.path.insert(1, '/home/devicmi/projets/syngen/syngen01/src/')
-from src.syngen.baselines.datagen_methods import *
+from src.syngen.scripts.datagen_methods import *
 
 
 _log = logging.getLogger(__name__)
-
-
-# def load_data(name, data_dir:str, splits_to_load=['train', 'test']):
-
-#     split_dfs = dict()
-    
-#     for split in splits_to_load:
-#         path = data_dir + split + "_" + name + '.csv'
-#         if not path:
-#             raise ValueError(f"Path for split '{split}' is not specified.")
-        
-#         split_df = pd.read_csv(path)
-#         split_dfs[split] = split_df
-
-#     return split_dfs
 
 
 def instantiate_datagen_method(name, params):
@@ -41,10 +22,6 @@ def instantiate_datagen_method(name, params):
         return TVAEGenerator(**params)
     elif name == "copulagan":
         return CopulaGANGenerator(**params)
-    # elif name == "tabddpm":
-    #     return TabDDPMGenerator()
-    # elif name == "tabdiff":
-    #     return TabDiffGenerator(**params)
     else:
         raise ValueError(f"Unknown generator method: {name}")
 

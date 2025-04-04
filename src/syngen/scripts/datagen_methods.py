@@ -109,62 +109,62 @@ class CTGANGenerator:
         return None
 
 
-class CTABGANGenerator:
+# class CTABGANGenerator:
 
-    def __init__(self,
-                 df,
-                #  test_ratio = 0.20,
-                 categorical_columns = [],
-                 log_columns = [],
-                 mixed_columns= {},
-                 general_columns = [],
-                 non_categorical_columns = [],
-                 integer_columns = [],
-                 problem_type= {},
-                 class_dim=(256, 256, 256, 256),
-                 random_dim=100,
-                 num_channels=64,
-                 l2scale=1e-5,
-                 batch_size=500,
-                 epochs=150,
-                 lr=2e-4
-                 ):
+#     def __init__(self,
+#                  df,
+#                 #  test_ratio = 0.20,
+#                  categorical_columns = [],
+#                  log_columns = [],
+#                  mixed_columns= {},
+#                  general_columns = [],
+#                  non_categorical_columns = [],
+#                  integer_columns = [],
+#                  problem_type= {},
+#                  class_dim=(256, 256, 256, 256),
+#                  random_dim=100,
+#                  num_channels=64,
+#                  l2scale=1e-5,
+#                  batch_size=500,
+#                  epochs=150,
+#                  lr=2e-4
+#                  ):
               
-        self.model = CTABGANSynthesizer(
-                class_dim=class_dim,
-                random_dim=random_dim,
-                num_channels=num_channels,
-                l2scale=l2scale,
-                lr=lr,
-                batch_size=batch_size,
-                epochs=epochs,
-        )
-        self.raw_df = df
-        # self.test_ratio = test_ratio
-        self.categorical_columns = categorical_columns
-        self.log_columns = log_columns
-        self.mixed_columns = mixed_columns
-        self.general_columns = general_columns
-        self.non_categorical_columns = non_categorical_columns
-        self.integer_columns = integer_columns
-        self.problem_type = problem_type
+#         self.model = CTABGANSynthesizer(
+#                 class_dim=class_dim,
+#                 random_dim=random_dim,
+#                 num_channels=num_channels,
+#                 l2scale=l2scale,
+#                 lr=lr,
+#                 batch_size=batch_size,
+#                 epochs=epochs,
+#         )
+#         self.raw_df = df
+#         # self.test_ratio = test_ratio
+#         self.categorical_columns = categorical_columns
+#         self.log_columns = log_columns
+#         self.mixed_columns = mixed_columns
+#         self.general_columns = general_columns
+#         self.non_categorical_columns = non_categorical_columns
+#         self.integer_columns = integer_columns
+#         self.problem_type = problem_type
                 
-    def fit(self, X: pd.DataFrame):
+#     def fit(self, X: pd.DataFrame):
         
-        start_time = time.time()
-        # self.data_prep = DataPrep(self.raw_df,self.categorical_columns,self.log_columns,self.mixed_columns,self.general_columns,self.non_categorical_columns,self.integer_columns,self.problem_type,self.test_ratio)
-        self.model.fit(train_data=X)  #, categorical = self.data_prep.column_types["categorical"], mixed = self.data_prep.column_types["mixed"],
-        # general = self.data_prep.column_types["general"], non_categorical = self.data_prep.column_types["non_categorical"], type=self.problem_type)
-        end_time = time.time()
-        print('Finished training in',end_time-start_time," seconds.")
+#         start_time = time.time()
+#         # self.data_prep = DataPrep(self.raw_df,self.categorical_columns,self.log_columns,self.mixed_columns,self.general_columns,self.non_categorical_columns,self.integer_columns,self.problem_type,self.test_ratio)
+#         self.model.fit(train_data=X)  #, categorical = self.data_prep.column_types["categorical"], mixed = self.data_prep.column_types["mixed"],
+#         # general = self.data_prep.column_types["general"], non_categorical = self.data_prep.column_types["non_categorical"], type=self.problem_type)
+#         end_time = time.time()
+#         print('Finished training in',end_time-start_time," seconds.")
 
 
-    def generate_samples(self, cfg:Config, df, num_samples):
+#     def generate_samples(self, cfg:Config, df, num_samples):
         
-        sample = self.model.sample(num_samples) 
-        sample_df = self.data_prep.inverse_prep(sample)
+#         sample = self.model.sample(num_samples) 
+#         sample_df = self.data_prep.inverse_prep(sample)
         
-        return sample_df
+#         return sample_df
 
 
 class CopulaGANGenerator:

@@ -159,30 +159,30 @@ def log_training_experiment(cfg:Config, datagen_method):
     with mlflow.start_run(run_name=run_name):
         # Log parameters
         # if cfg.datagen_method.name != "tabddpm":
-        #     mlflow.log_params({
-        #         "dataset_name": cfg.dataset.name,
-        #         "generation_method": cfg.datagen_method.name,
-        #         "seed": cfg.seed,
-        #         **datagen_method.model.get_parameters(),
-        #         **cfg.datagen_method.params
-        #     })
-        #     model_dir = os.path.join(cfg.paths.datagen_methods_dir, f"{cfg.datagen_method.name}/{cfg.dataset.name}")
-        #     os.makedirs(model_dir, exist_ok=True)
-        #     model_path = os.path.join(model_dir, f"{cfg.datagen_method.name}.pkl")
-        #     datagen_method.model.save(model_path)
-        #     log_artifact_with_info(model_path, f"'{cfg.datagen_method.name}'")
-        # else:
         mlflow.log_params({
             "dataset_name": cfg.dataset.name,
             "generation_method": cfg.datagen_method.name,
             "seed": cfg.seed,
+            **datagen_method.model.get_parameters(),
             **cfg.datagen_method.params
         })
         model_dir = os.path.join(cfg.paths.datagen_methods_dir, f"{cfg.datagen_method.name}/{cfg.dataset.name}")
         os.makedirs(model_dir, exist_ok=True)
         model_path = os.path.join(model_dir, f"{cfg.datagen_method.name}.pkl")
-        datagen_method.save(model_path)
-        log_artifact_with_info(model_path, f"Saved {cfg.datagen_method.name} model")
+        datagen_method.model.save(model_path)
+        log_artifact_with_info(model_path, f"'{cfg.datagen_method.name}'")
+        # else:
+        # mlflow.log_params({
+        #     "dataset_name": cfg.dataset.name,
+        #     "generation_method": cfg.datagen_method.name,
+        #     "seed": cfg.seed,
+        #     **cfg.datagen_method.params
+        # })
+        # model_dir = os.path.join(cfg.paths.datagen_methods_dir, f"{cfg.datagen_method.name}/{cfg.dataset.name}")
+        # os.makedirs(model_dir, exist_ok=True)
+        # model_path = os.path.join(model_dir, f"{cfg.datagen_method.name}.pkl")
+        # datagen_method.save(model_path)
+        # log_artifact_with_info(model_path, f"Saved {cfg.datagen_method.name} model")
 
 
         # log original train and test datasets
