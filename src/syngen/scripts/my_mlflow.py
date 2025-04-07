@@ -156,7 +156,7 @@ def log_training_experiment(cfg:Config, datagen_method):
 
     mlflow.set_experiment(experiment_name)
 
-    with mlflow.start_run(run_name=run_name):
+    with mlflow.start_run(run_name=run_name) as run:
         # Log parameters
         # if cfg.datagen_method.name != "tabddpm":
         mlflow.log_params({
@@ -196,10 +196,15 @@ def log_training_experiment(cfg:Config, datagen_method):
         # elif cfg.datagen_method.name == "tabddpm":
         #     log_tabddpm_metrics(datagen_method, model_dir)
 
+        return run.info.run_id
+
 
 # ------------------ EVALUATION EXPERIMENT ------------------ #
 
-def log_eval_experiment(cfg:Config, mle_results, avg_wd, avg_jsd, avg_wd_jsd, avg_kst, avg_tvd, avg_kst_tvd, corr_results, matrix_path, ft_distr_path):
+def log_eval_experiment(cfg:Config, mle_results, avg_wd, avg_jsd, avg_wd_jsd, avg_kst, avg_tvd, avg_kst_tvd, results_per_class_path, 
+                        corr_results, matrix_path, ft_distr_path, ft_distr_paths_per_class, training_run_id=None):
+    # sampling = cfg.datagen_method.params.sampling_strategy
+    # experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_{sampling}_seed{cfg.seed}_eval"
     experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_seed{cfg.seed}_eval"
     next_version = get_next_version_number(experiment_name)
     run_name = f"experiment_{cfg.sampling.method}_version_{next_version}"
@@ -256,6 +261,9 @@ def log_eval_experiment(cfg:Config, mle_results, avg_wd, avg_jsd, avg_wd_jsd, av
 
     with mlflow.start_run(experiment_id=experiment_id, run_name=run_name):
 
+        if training_run_id:
+            mlflow.set_tag("training_run_id", training_run_id)
+
         # log original train and test datasets
         log_csv(cfg.paths.processed_data_dir, cfg.dataset.splits.train.path, "Original train data")
         log_csv(cfg.paths.processed_data_dir, cfg.dataset.splits.test.path, "Original test data")
@@ -267,9 +275,14 @@ def log_eval_experiment(cfg:Config, mle_results, avg_wd, avg_jsd, avg_wd_jsd, av
         # log plots
         log_artifact_with_info(matrix_path, "Absolute differences between correlation matrices")
         log_artifact_with_info(ft_distr_path, "Feature distribution plots")
+        for ft_distr_path_per_class in ft_distr_paths_per_class:
+            log_artifact_with_info(ft_distr_path_per_class, "Feature distribution plots per class")
 
         # log classification report
         log_csv(f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}", "mle_score.csv", f"Machine Learning Efficacy results for '{cfg.datagen_method.name}'")
+        
+        # log the density error results per class
+        log_csv(results_per_class_path, "density_error_per_class.csv", f"Density error results per class for '{cfg.datagen_method.name}'")
 
         # log the rest of the metrics
         mlflow.log_metrics(metrics)

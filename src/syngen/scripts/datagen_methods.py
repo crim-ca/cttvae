@@ -9,24 +9,26 @@ from collections import Counter
 from sdv.single_table import CTGANSynthesizer, TVAESynthesizer, CopulaGANSynthesizer
 from sdv.sampling import Condition
 from sdv.metadata import SingleTableMetadata
-from copy import deepcopy
-import torch
-from src.syngen.baselines.tabddpm.train import train as train_tabddpm
-from src.syngen.baselines.tabddpm.sample import sample as sample_tabddpm
+# from copy import deepcopy
+# import torch
+# from src.syngen.baselines.tabddpm.train import train as train_tabddpm
+# from src.syngen.baselines.tabddpm.sample import sample as sample_tabddpm
 from src.syngen.baselines.tabdiff import src  # load_config
 import torch
-from src.syngen.baselines.ctabgan.model import CTABGANSynthesizer
-from src.syngen.baselines.ctabgan.util import DataPrep
+# from src.syngen.baselines.ctabgan.model import CTABGANSynthesizer
+# from src.syngen.baselines.ctabgan.util import DataPrep
 
 
 _log = logging.getLogger(__name__)
 
 
 class RandomOverSampling:
+
     def __init__(self, sampling_strategy='minority', random_state=None):
         self.sampling_strategy = sampling_strategy
         self.random_state = random_state
         self.sampler = RandomOverSampler(sampling_strategy=sampling_strategy, random_state=random_state)
+
 
     def generate(self, cfg:Config, df):
         X = df.drop(columns=[cfg.dataset.target_column])
@@ -39,10 +41,12 @@ class RandomOverSampling:
     
 
 class Smote:
+
     def __init__(self, sampling_strategy='minority', random_state=None):
         self.sampling_strategy = sampling_strategy
         self.random_state = random_state
         self.sampler = SMOTE(sampling_strategy=sampling_strategy, random_state=random_state)
+
 
     def generate(self, cfg:Config, df):
         X = df.drop(columns=[cfg.dataset.target_column])
@@ -55,13 +59,16 @@ class Smote:
 
 
 class CTGANGenerator:
-    def __init__(self, epochs, batch_size, pac=1, verbose=True):
+
+    def __init__(self, epochs, batch_size, sampling_strategy, pac=1, verbose=True):
         self.epochs = epochs
         self.batch_size = batch_size
+        self.sampling_strategy = sampling_strategy
         self.pac = pac
         self.verbose = verbose
         self.model = None
         self.losses = []
+
 
     def fit(self, X):
         metadata = SingleTableMetadata()
@@ -69,8 +76,12 @@ class CTGANGenerator:
         self.model = CTGANSynthesizer(metadata, epochs=self.epochs, batch_size=self.batch_size, pac=self.pac, verbose=self.verbose)
         self.model.fit(X)
 
-    def generate(self, cfg:Config, df):
-        model_path = os.path.join(cfg.paths.datagen_methods_dir, f"{cfg.datagen_method.name}/{cfg.dataset.name}", cfg.datagen_method.model_filename)
+
+    def generate_minority(self, cfg:Config, df):
+        """
+        Generate synthetic samples for just the minority class.
+        """
+        model_path = os.path.join(cfg.paths.datagen_methods_dir, f"{cfg.datagen_method.name}/{cfg.datagen_method.params.sampling_strategy}/{cfg.dataset.name}", cfg.datagen_method.model_filename)
         self.model = CTGANSynthesizer.load(model_path)
         target_col = cfg.dataset.target_column
         class_counts = df[target_col].value_counts()
@@ -107,6 +118,85 @@ class CTGANGenerator:
             return synthetic_data
         
         return None
+
+
+    def generate_not_majority(self, cfg:Config, df):
+        """
+        Generate synthetic samples for all classes except the majority class, to balance the dataset.
+        """
+        model_path = os.path.join(cfg.paths.datagen_methods_dir, f"{cfg.datagen_method.name}/{cfg.dataset.name}", cfg.datagen_method.model_filename)
+        self.model = CTGANSynthesizer.load(model_path)
+        target_col = cfg.dataset.target_column
+        class_counts = df[target_col].value_counts()
+        max_class = class_counts.idxmax()
+        max_count = class_counts[max_class]
+
+        balanced_samples = []
+
+        for cls in class_counts.index:
+            if cls == max_class:
+                continue
+
+            n_to_generate = max_count - class_counts[cls]
+            if n_to_generate > 0:
+                try:
+                    condition = Condition(
+                        column_values={target_col: cls},
+                        num_rows=n_to_generate
+                    )
+
+                    samples = self.model.sample_from_conditions(
+                        conditions=[condition]
+                    )
+
+                    balanced_samples.append(samples)
+
+                except Exception as e:
+                    _log.warning(f"Conditional generation for class {cls} failed: {e}")
+
+        if balanced_samples:
+            balanced_df = pd.concat(balanced_samples, axis=0).reset_index(drop=True)
+            synthetic_data = pd.concat([df, balanced_df], axis=0).reset_index(drop=True)
+            synthetic_data_path = os.path.join(cfg.paths.synth_data_dir, f"{cfg.datagen_method.name}/")
+            _log.info(f"Partially balanced synthetic data (excluding majority class) saved to: {synthetic_data_path}")
+            return synthetic_data
+
+        return None
+
+
+    def generate_all(self, cfg:Config, df):
+        """
+        Generate a fully synthetic dataset (no original samples included).
+        """
+        model_path = os.path.join(cfg.paths.datagen_methods_dir, f"{cfg.datagen_method.name}/{cfg.dataset.name}", cfg.datagen_method.model_filename)
+        self.model = CTGANSynthesizer.load(model_path)
+        n_samples = len(df)
+
+        try:
+            synthetic_data = self.model.sample(n_samples)
+            # synthetic_data_path = os.path.join(cfg.paths.synth_data_dir, f"{cfg.datagen_method.name}/")
+            # _log.info(f"Fully synthetic data saved to: {synthetic_data_path}")
+
+            print("Original distribution:")
+            print(df[cfg.dataset.target_column].value_counts(normalize=True))
+
+            print("Synthetic distribution:")
+            print(synthetic_data[cfg.dataset.target_column].value_counts(normalize=True))
+            return synthetic_data
+        except Exception as e:
+            _log.warning(f"Full dataset generation failed: {e}")
+            return None
+
+
+    def generate(self, cfg:Config, df):
+        if self.sampling_strategy == "minority":
+            return self.generate_minority(cfg, df)
+        elif self.sampling_strategy == "not_majority":
+            return self.generate_not_majority(cfg, df)
+        elif self.sampling_strategy == "all":
+            return self.generate_all(cfg, df)
+        else:
+            raise ValueError(f"Unknown sampling strategy: {self.sampling_strategy}")
 
 
 # class CTABGANGenerator:
@@ -169,13 +259,15 @@ class CTGANGenerator:
 
 class CopulaGANGenerator:
 
-    def __init__(self, epochs, batch_size, pac=1, verbose=True):
+    def __init__(self, epochs, batch_size, sampling_strategy, pac=1, verbose=True):
         self.epochs = epochs
         self.batch_size = batch_size
+        self.sampling_strategy = sampling_strategy
         self.pac = pac
         self.verbose = verbose
         self.model = None
         self.losses = []
+
 
     def fit(self, X):
         metadata = SingleTableMetadata()
@@ -183,7 +275,11 @@ class CopulaGANGenerator:
         self.model = CopulaGANSynthesizer(metadata, epochs=self.epochs, batch_size=self.batch_size, pac=self.pac, verbose=self.verbose)
         self.model.fit(X)
 
-    def generate(self, cfg:Config, df):
+
+    def generate_minority(self, cfg:Config, df):
+        """
+        Generate synthetic samples for just the minority class.
+        """
         model_path = os.path.join(cfg.paths.datagen_methods_dir, f"{cfg.datagen_method.name}/{cfg.dataset.name}", cfg.datagen_method.model_filename)
         self.model = CopulaGANSynthesizer.load(model_path)
         target_col = cfg.dataset.target_column
@@ -223,12 +319,85 @@ class CopulaGANGenerator:
         return None
 
 
+    def generate_not_majority(self, cfg:Config, df):
+        """
+        Generate synthetic samples for all classes except the majority class, to balance the dataset.
+        """
+        model_path = os.path.join(cfg.paths.datagen_methods_dir, f"{cfg.datagen_method.name}/{cfg.dataset.name}", cfg.datagen_method.model_filename)
+        self.model = CopulaGANSynthesizer.load(model_path)
+        target_col = cfg.dataset.target_column
+        class_counts = df[target_col].value_counts()
+        max_class = class_counts.idxmax()
+        max_count = class_counts[max_class]
+
+        balanced_samples = []
+
+        for cls in class_counts.index:
+            if cls == max_class:
+                continue
+
+            n_to_generate = max_count - class_counts[cls]
+            if n_to_generate > 0:
+                try:
+                    condition = Condition(
+                        column_values={target_col: cls},
+                        num_rows=n_to_generate
+                    )
+                    samples = self.model.sample_from_conditions(
+                        conditions=[condition]
+                    )
+                    balanced_samples.append(samples)
+                except Exception as e:
+                    _log.warning(f"Conditional generation for class {cls} failed: {e}")
+
+        if balanced_samples:
+            balanced_df = pd.concat(balanced_samples, axis=0).reset_index(drop=True)
+            synthetic_data = pd.concat([df, balanced_df], axis=0).reset_index(drop=True)
+            synthetic_data_path = os.path.join(cfg.paths.synth_data_dir, f"{cfg.datagen_method.name}/")
+            _log.info(f"Partially balanced synthetic data (excluding majority class) saved to: {synthetic_data_path}")
+            return synthetic_data
+
+        return None
+
+
+    def generate_all(self, cfg: Config, df):
+        """
+        Generate a fully synthetic dataset (no original samples included).
+        """
+        model_path = os.path.join(cfg.paths.datagen_methods_dir, f"{cfg.datagen_method.name}/{cfg.dataset.name}", cfg.datagen_method.model_filename)
+        self.model = CopulaGANSynthesizer.load(model_path)
+        n_samples = len(df)
+
+        try:
+            synthetic_data = self.model.sample(n_samples)
+            synthetic_data_path = os.path.join(cfg.paths.synth_data_dir, f"{cfg.datagen_method.name}/")
+            _log.info(f"Fully synthetic data saved to: {synthetic_data_path}")
+            return synthetic_data
+        except Exception as e:
+            _log.warning(f"Full dataset generation failed: {e}")
+            return None
+
+
+    def generate(self, cfg:Config, df):
+        if self.sampling_strategy == "minority":
+            return self.generate_minority(cfg, df)
+        elif self.sampling_strategy == "not_majority":
+            return self.generate_not_majority(cfg, df)
+        elif self.sampling_strategy == "all":
+            return self.generate_all(cfg, df)
+        else:
+            raise ValueError(f"Unknown sampling strategy: {self.sampling_strategy}")
+
+
 class TVAEGenerator:
-    def __init__(self, epochs, batch_size, verbose=True):
+
+    def __init__(self, epochs, batch_size, sampling_strategy, verbose=True):
         self.epochs = epochs
         self.batch_size = batch_size
+        self.sampling_strategy = sampling_strategy
         self.verbose = verbose
         self.model = None
+
 
     def fit(self, X):
         metadata = SingleTableMetadata()
@@ -236,7 +405,11 @@ class TVAEGenerator:
         self.model = TVAESynthesizer(metadata, epochs=self.epochs, batch_size=self.batch_size, verbose=self.verbose)
         self.model.fit(X)
 
-    def generate(self, cfg:Config, df):
+
+    def generate_minority(self, cfg:Config, df):
+        """
+        Generate synthetic samples for just the minority class.
+        """
         model_path = os.path.join(cfg.paths.datagen_methods_dir, f"{cfg.datagen_method.name}/{cfg.dataset.name}", cfg.datagen_method.model_filename)
         self.model = TVAESynthesizer.load(model_path)
         target_col = cfg.dataset.target_column
@@ -274,6 +447,76 @@ class TVAEGenerator:
             return synthetic_data
         
         return None
+
+
+    def generate_not_majority(self, cfg: Config, df):
+        """
+        Generate synthetic samples for all classes except the majority class, to balance the dataset.
+        """
+        model_path = os.path.join(cfg.paths.datagen_methods_dir, f"{cfg.datagen_method.name}/{cfg.dataset.name}", cfg.datagen_method.model_filename)
+        self.model = TVAESynthesizer.load(model_path)
+        target_col = cfg.dataset.target_column
+        class_counts = df[target_col].value_counts()
+        max_class = class_counts.idxmax()
+        max_count = class_counts[max_class]
+
+        balanced_samples = []
+
+        for cls in class_counts.index:
+            if cls == max_class:
+                continue
+
+            n_to_generate = max_count - class_counts[cls]
+            if n_to_generate > 0:
+                try:
+                    condition = Condition(
+                        column_values={target_col: cls},
+                        num_rows=n_to_generate
+                    )
+                    samples = self.model.sample_from_conditions(
+                        conditions=[condition]
+                    )
+                    balanced_samples.append(samples)
+                except Exception as e:
+                    _log.warning(f"Conditional generation for class {cls} failed: {e}")
+
+        if balanced_samples:
+            balanced_df = pd.concat(balanced_samples, axis=0).reset_index(drop=True)
+            synthetic_data = pd.concat([df, balanced_df], axis=0).reset_index(drop=True)
+            synthetic_data_path = os.path.join(cfg.paths.synth_data_dir, f"{cfg.datagen_method.name}/")
+            _log.info(f"Partially balanced synthetic data (excluding majority class) saved to: {synthetic_data_path}")
+            return synthetic_data
+
+        return None
+
+
+    def generate_all(self, cfg: Config, df):
+        """
+        Generate a fully synthetic dataset (no original samples included).
+        """
+        model_path = os.path.join(cfg.paths.datagen_methods_dir, f"{cfg.datagen_method.name}/{cfg.dataset.name}", cfg.datagen_method.model_filename)
+        self.model = TVAESynthesizer.load(model_path)
+        n_samples = len(df)
+
+        try:
+            synthetic_data = self.model.sample(n_samples)
+            synthetic_data_path = os.path.join(cfg.paths.synth_data_dir, f"{cfg.datagen_method.name}/")
+            _log.info(f"Fully synthetic data saved to: {synthetic_data_path}")
+            return synthetic_data
+        except Exception as e:
+            _log.warning(f"Full dataset generation failed: {e}")
+            return None
+
+
+    def generate(self, cfg:Config, df):
+        if self.sampling_strategy == "minority":
+            return self.generate_minority(cfg, df)
+        elif self.sampling_strategy == "not_majority":
+            return self.generate_not_majority(cfg, df)
+        elif self.sampling_strategy == "all":
+            return self.generate_all(cfg, df)
+        else:
+            raise ValueError(f"Unknown sampling strategy: {self.sampling_strategy}")
 
 
 # class TabDDPMGenerator:
