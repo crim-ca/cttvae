@@ -123,27 +123,6 @@ def log_tvae_metrics(datagen_method, save_path):
     plt.close()
 
 
-# def log_tabddpm_metrics(datagen_method, save_path):
-#     loss_df = datagen_method.trainer.loss_history
-    
-#     loss_csv_path = f"{save_path}/training_loss.csv"
-#     loss_df.to_csv(loss_csv_path, index=False)
-#     log_artifact_with_info(loss_csv_path, "Training metrics dataframe")
-
-#     plt.plot(loss_df["step"], loss_df["loss"], label="loss")
-#     plt.xlabel("step")
-#     plt.ylabel("loss")
-#     plt.title("Training Loss per 100 Steps")
-#     plt.legend()
-#     plt.grid(True)
-#     plt.tight_layout()
-
-#     loss_plot_path = f"{save_path}/loss_plot.png"
-#     plt.savefig(loss_plot_path)
-#     log_artifact_with_info(loss_plot_path, "Training plots")
-#     plt.close()
-
-
 def log_training_experiment(cfg:Config, datagen_method):
     """
     Logs for data generation methods training.
@@ -193,19 +172,17 @@ def log_training_experiment(cfg:Config, datagen_method):
             log_gan_metrics(datagen_method, model_dir)
         elif cfg.datagen_method.name == "tvae":
             log_tvae_metrics(datagen_method, model_dir)
-        # elif cfg.datagen_method.name == "tabddpm":
-        #     log_tabddpm_metrics(datagen_method, model_dir)
 
         return run.info.run_id
 
 
 # ------------------ EVALUATION EXPERIMENT ------------------ #
 
-def log_eval_experiment(cfg:Config, mle_results, avg_wd, avg_jsd, avg_wd_jsd, avg_kst, avg_tvd, avg_kst_tvd, results_per_class_path, 
+def log_eval_experiment(cfg:Config, mle_results, avg_wd, avg_jsd, avg_wd_jsd, avg_kst, avg_tvd, avg_kst_tvd, density_err_per_class_path, 
                         corr_results, matrix_path, ft_distr_path, ft_distr_paths_per_class, training_run_id=None):
-    # sampling = cfg.datagen_method.params.sampling_strategy
-    # experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_{sampling}_seed{cfg.seed}_eval"
-    experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_seed{cfg.seed}_eval"
+    sampling = cfg.datagen_method.params.sampling_strategy
+    experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_{sampling}_seed{cfg.seed}_eval"
+    # experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_seed{cfg.seed}_eval"
     next_version = get_next_version_number(experiment_name)
     run_name = f"experiment_{cfg.sampling.method}_version_{next_version}"
 
@@ -279,11 +256,23 @@ def log_eval_experiment(cfg:Config, mle_results, avg_wd, avg_jsd, avg_wd_jsd, av
             log_artifact_with_info(ft_distr_path_per_class, "Feature distribution plots per class")
 
         # log classification report
-        log_csv(f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}", "mle_score.csv", f"Machine Learning Efficacy results for '{cfg.datagen_method.name}'")
+        log_csv(f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/{cfg.datagen_method.params.sampling_strategy}/", "mle_score.csv", f"Machine Learning Efficacy results for '{cfg.datagen_method.name}'")
         
         # log the density error results per class
-        log_csv(results_per_class_path, "density_error_per_class.csv", f"Density error results per class for '{cfg.datagen_method.name}'")
+        log_csv(density_err_per_class_path, "density_error_per_class.csv", f"Density error results per class for '{cfg.datagen_method.name}'")
 
         # log the rest of the metrics
         mlflow.log_metrics(metrics)
+        try:
+            df_per_class = pd.read_csv(os.path.join(density_err_per_class_path, "density_error_per_class.csv"))
+            for _, row in df_per_class.iterrows():
+                class_id = row["class"]
+                mlflow.log_metric(f"Class_{class_id}_WD", row["WD"])
+                mlflow.log_metric(f"Class_{class_id}_JSD", row["JSD"])
+                mlflow.log_metric(f"Class_{class_id}_WD/JSD", row["WD/JSD"])
+                mlflow.log_metric(f"Class_{class_id}_KST", row["KST"])
+                mlflow.log_metric(f"Class_{class_id}_TVD", row["TVD"])
+                mlflow.log_metric(f"Class_{class_id}_KST/TVD", row["KST/TVD"])
+        except Exception as e:
+            _log.warning(f"Could not log per-class metrics to MLflow: {e}")
         _log.info("All evaluation metrics are logged to the MLflow server.")

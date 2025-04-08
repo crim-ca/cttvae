@@ -8,4 +8,4 @@ params:
   batch_size: 500
   pac: 1
   verbose: True
-  sampling_strategy: 'minority' # possible values: 'minority', 'not majority', 'all'
+  sampling_strategy: 'all' # possible values: 'minority', 'not majority', 'all' or '' (which means all 3)

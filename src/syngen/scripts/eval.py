@@ -147,9 +147,6 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
         _log.info(f"Saving best SYNTH model for {name} to: {syn_model_path}")
         joblib.dump(best_syn_model, syn_model_path)
 
-        #joblib.dump(best_real_model, f'{cfg.paths.MLE_models_dir}{cfg.datagen_method.name}/{cfg.dataset.name}/{name}_best_real_model.pkl')
-        #joblib.dump(best_syn_model, f'{cfg.paths.MLE_models_dir}{cfg.datagen_method.name}/{cfg.dataset.name}/{name}_best_synth_model.pkl')
-
         results.append({
             'Classifier': name,
             'Avg Balanced Accuracy (Real)': np.mean(balanced_acc_real_arr),
@@ -314,9 +311,9 @@ def compute_density_error_per_class(real_data, synthetic_data, cfg: Config):
         })
 
     df = pd.DataFrame(results)
-    save_path = f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.datagen_method.params.sampling_strategy}/{cfg.dataset.name}/per_class_metrics.csv"
+    save_path = f"{cfg.paths.results_dir}{cfg.datagen_method.name}/{cfg.dataset.name}/{cfg.datagen_method.params.sampling_strategy}"
     os.makedirs(os.path.dirname(save_path), exist_ok=True)
-    df.to_csv(save_path, index=False)
+    df.to_csv(f"{save_path}/density_error_per_class.csv", index=False)
     _log.info(f"Saved per-class metrics to: {save_path}")
     return save_path
 
@@ -330,10 +327,13 @@ def plot_correlation_error(real_corr, synth_corr, cfg: Config):
     plt.figure(figsize=(10, 8))
     sns.heatmap(error_matrix, annot=False, cmap='Reds', cbar=True)
     plt.title(f'Absolute Correlation Difference - {cfg.datagen_method.name} ({cfg.dataset.name})')
-    plt.savefig(f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/correlation_difference.png")
+    save_fig_path = f"{cfg.paths.results_dir}{cfg.datagen_method.name}/{cfg.dataset.name}/{cfg.datagen_method.params.sampling_strategy}"
+    os.makedirs(os.path.dirname(save_fig_path), exist_ok=True)
+    save_path = f"{save_fig_path}/correlation_difference.png"
+    plt.savefig(save_path)
     plt.close()
 
-    return f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/correlation_difference.png"
+    return save_path
 
 
 def plot_feature_distributions(real_data, synthetic_data, cfg: Config):
@@ -374,12 +374,14 @@ def plot_feature_distributions(real_data, synthetic_data, cfg: Config):
     for j in range(total_features, len(axes)):
         fig.delaxes(axes[j])
     
-    save_fig_path = f'{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.datagen_method.params.sampling_strategy}/{cfg.dataset.name}/feature_distributions.png'
+    save_fig_path = f'{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/{cfg.datagen_method.params.sampling_strategy}'
+    os.makedirs(os.path.dirname(save_fig_path), exist_ok=True)
+    save_path = f"{save_fig_path}/feature_distributions.png"
     plt.tight_layout()
-    plt.savefig(save_fig_path)
+    plt.savefig(save_path)
     plt.close()
 
-    return save_fig_path
+    return save_path
 
 
 def plot_feature_distributions_per_class(real_data, synthetic_data, cfg: Config):
@@ -388,7 +390,7 @@ def plot_feature_distributions_per_class(real_data, synthetic_data, cfg: Config)
     """
     _log.info("Plotting per-class feature distributions...")
     target_col = cfg.dataset.target_column
-    output_dir = f'{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.datagen_method.params.sampling_strategy}/{cfg.dataset.name}/per_class_feature_distributions'
+    output_dir = f'{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/{cfg.datagen_method.params.sampling_strategy}/per_class_feature_distributions'
     os.makedirs(output_dir, exist_ok=True)
 
     classes = sorted(real_data[target_col].unique())
@@ -435,8 +437,8 @@ def plot_feature_distributions_per_class(real_data, synthetic_data, cfg: Config)
             fig.delaxes(axes[j])
 
         plt.tight_layout()
-        fig_path = f'{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.datagen_method.params.sampling_strategy}/{cfg.dataset.name}/feature_distributions_per_class_{cls}.png'
-        os.makedirs(os.path.dirname(fig_path), exist_ok=True)
+        fig_path = f'{output_dir}/feature_distributions_per_class_{cls}.png'
+        # os.makedirs(os.path.dirname(fig_path), exist_ok=True)
         plt.savefig(fig_path)
         plt.close()
         _log.info(f"Saved per-class distribution plot for class {cls} to {fig_path}")
@@ -452,8 +454,11 @@ def evaluate_correlation(real_data, synthetic_data, cfg: Config):
     synth_corr_matrix = synthetic_data[num_cols].corr(method='pearson')
 
     # Save correlation matrices separately
-    real_corr_matrix.to_csv(f'{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.datagen_method.params.sampling_strategy}/{cfg.dataset.name}/real_correlation_matrix.csv', index=False)
-    synth_corr_matrix.to_csv(f'{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.datagen_method.params.sampling_strategy}/{cfg.dataset.name}/synth_correlation_matrix.csv', index=False)
+    output_dir = f'{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/{cfg.datagen_method.params.sampling_strategy}'
+    os.makedirs(output_dir, exist_ok=True)
+    real_corr_matrix.to_csv(f'{output_dir}/real_correlation_matrix.csv', index=False)
+    synth_corr_matrix.to_csv(f'{output_dir}/synth_correlation_matrix.csv', index=False)
+    _log.info(f"Saved correlation matrices to {output_dir}")
 
     error_rate = compute_pairwise_correlation_error(real_corr_matrix, synth_corr_matrix)
     print(f"Pairwise Column Correlation Error: {error_rate:.2f}%")
@@ -520,8 +525,8 @@ def run_evaluation(cfg: Config, training_run_id = None):
     avg_kst, avg_tvd, avg_kst_tvd = compute_density_error_KST_TVD(real_data, synthetic_data)
     _log.info(f"'KST average (numerical columns)': {avg_kst}, 'TVD average (categorical columns)': {avg_tvd}, 'Average both': {avg_kst_tvd}")
 
-    results_per_class_path = compute_density_error_per_class(real_data, synthetic_data, cfg)
-    _log.info(f"Per-class density errors saved to: {results_per_class_path}")
+    density_err_per_class_path = compute_density_error_per_class(real_data, synthetic_data, cfg)
+    _log.info(f"Per-class density errors saved to: {density_err_per_class_path}")
 
     corr_results, matrix_path, ft_distr_path, ft_distr_paths_per_class = evaluate_correlation(real_data, synthetic_data, cfg)
     _log.info(f"Correlation Evaluation: {corr_results}")
@@ -541,7 +546,7 @@ def run_evaluation(cfg: Config, training_run_id = None):
             avg_kst=avg_kst,
             avg_tvd=avg_tvd,
             avg_kst_tvd=avg_kst_tvd,
-            results_per_class_path=results_per_class_path,
+            density_err_per_class_path=density_err_per_class_path,
             corr_results=corr_results,
             matrix_path=matrix_path,
             ft_distr_path=ft_distr_path,
