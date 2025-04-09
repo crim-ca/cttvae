@@ -1,4 +1,6 @@
 import os
+import pandas as pd
+import matplotlib.pyplot as plt
 import mlflow
 import re
 import logging
@@ -62,7 +64,64 @@ def get_next_version_number(experiment_name):
         return 1  # Fallback to version_1
 
 
+def log_artifact_with_info(file_path, description):
+    if os.path.exists(file_path):
+        mlflow.log_artifact(file_path)
+        _log.info(f"{description} saved to MLflow artifacts.")
+    else:
+        _log.warning(f"File not found: {file_path}. Skipping artifact logging.")
+
+
+def log_csv(file_dir, file_name, description):
+    file_path = os.path.join(file_dir, file_name)
+    log_artifact_with_info(file_path, description)
+
+
 # ------------------ DATA GENERATION EXPERIMENT ------------------ #
+
+def log_gan_metrics(datagen_method, save_path):
+    loss_df = datagen_method.model.get_loss_values() # __dict__["loss_values"]
+
+    loss_csv_path = f"{save_path}/training_loss.csv"
+    loss_df.to_csv(loss_csv_path, index=False)
+    log_artifact_with_info(loss_csv_path, "Training metrics dataframe")
+
+    for _, row in loss_df.iterrows():
+        epoch = int(row["Epoch"])
+        mlflow.log_metric("generator_loss", row["Generator Loss"], step=epoch)
+        mlflow.log_metric("discriminator_loss", row["Discriminator Loss"], step=epoch)
+
+    fig = datagen_method.model.get_loss_values_plot()
+
+    loss_plot_path = f"{save_path}/loss_plot.png"
+    fig.write_image(loss_plot_path)
+    log_artifact_with_info(loss_plot_path, "Training plots")
+
+
+def log_tvae_metrics(datagen_method, save_path):
+    loss_df = datagen_method.model.get_loss_values()
+
+    loss_csv_path = f"{save_path}/training_loss.csv"
+    loss_df.to_csv(loss_csv_path, index=False)
+    log_artifact_with_info(loss_csv_path, "Training metrics dataframe")
+
+    for _, row in loss_df.iterrows():
+        epoch = int(row["Epoch"])
+        mlflow.log_metric("loss", row["Loss"], step=epoch)
+
+    plt.plot(loss_df["Epoch"], loss_df["Loss"], label="Loss")
+    plt.xlabel("Epoch")
+    plt.ylabel("Loss")
+    plt.title("Training Loss per Epoch")
+    plt.legend()
+    plt.grid(True)
+    plt.tight_layout()
+
+    loss_plot_path = f"{save_path}/loss_plot.png"
+    plt.savefig(loss_plot_path)
+    log_artifact_with_info(loss_plot_path, "Training plots")
+    plt.close()
+
 
 def log_training_experiment(cfg:Config, datagen_method):
     """
@@ -76,42 +135,54 @@ def log_training_experiment(cfg:Config, datagen_method):
 
     mlflow.set_experiment(experiment_name)
 
-    with mlflow.start_run(run_name=run_name):
+    with mlflow.start_run(run_name=run_name) as run:
         # Log parameters
+        # if cfg.datagen_method.name != "tabddpm":
         mlflow.log_params({
             "dataset_name": cfg.dataset.name,
             "generation_method": cfg.datagen_method.name,
             "seed": cfg.seed,
-            "loss": 0.0,
-            **cfg.datagen_method.params  # Log all parameters/hyperparameters
+            **datagen_method.model.get_parameters(),
+            **cfg.datagen_method.params
         })
+        model_dir = os.path.join(cfg.paths.datagen_methods_dir, f"{cfg.datagen_method.name}/{cfg.dataset.name}")
+        os.makedirs(model_dir, exist_ok=True)
+        model_path = os.path.join(model_dir, f"{cfg.datagen_method.name}.pkl")
+        datagen_method.model.save(model_path)
+        log_artifact_with_info(model_path, f"'{cfg.datagen_method.name}'")
+        # else:
+        # mlflow.log_params({
+        #     "dataset_name": cfg.dataset.name,
+        #     "generation_method": cfg.datagen_method.name,
+        #     "seed": cfg.seed,
+        #     **cfg.datagen_method.params
+        # })
+        # model_dir = os.path.join(cfg.paths.datagen_methods_dir, f"{cfg.datagen_method.name}/{cfg.dataset.name}")
+        # os.makedirs(model_dir, exist_ok=True)
+        # model_path = os.path.join(model_dir, f"{cfg.datagen_method.name}.pkl")
+        # datagen_method.save(model_path)
+        # log_artifact_with_info(model_path, f"Saved {cfg.datagen_method.name} model")
 
-        # Save & log the model if applicable
-        if hasattr(datagen_method, "save"):
-            model_dir = os.path.join(cfg.paths.datagen_methods_dir, cfg.datagen_method.name)
-            os.makedirs(model_dir, exist_ok=True)
-            datagen_method.save(model_dir)
-            mlflow.log_artifacts(model_dir, cfg.datagen_method.name)
-            _log.info(f"'{cfg.datagen_method.name}' saved to :{cfg.paths.datagen_methods_dir}")
+
+        # log original train and test datasets
+        log_csv(cfg.paths.processed_data_dir, cfg.dataset.splits.train.path, "Original train data")
+        log_csv(cfg.paths.processed_data_dir, cfg.dataset.splits.test.path, "Original test data")
+
+        if cfg.datagen_method.name == "ctgan" or cfg.datagen_method.name == "copulagan":
+            log_gan_metrics(datagen_method, model_dir)
+        elif cfg.datagen_method.name == "tvae":
+            log_tvae_metrics(datagen_method, model_dir)
+
+        return run.info.run_id
 
 
 # ------------------ EVALUATION EXPERIMENT ------------------ #
 
-def log_artifact_with_info(file_path, description):
-    if os.path.exists(file_path):
-        mlflow.log_artifact(file_path)
-        _log.info(f"{description} saved to MLflow artifacts.")
-    else:
-        _log.warning(f"File not found: {file_path}. Skipping artifact logging.")
-    
-
-def log_csv(file_dir, file_name, description):
-    file_path = os.path.join(file_dir, file_name)
-    log_artifact_with_info(file_path, description)
-
-
-def log_eval_experiment(cfg:Config, mle_results, avg_wd, avg_jsd, avg_wd_jsd, avg_kst, avg_tvd, avg_kst_tvd, corr_results, matrix_path, ft_distr_path):
-    experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_seed{cfg.seed}_eval"
+def log_eval_experiment(cfg:Config, mle_results, avg_wd, avg_jsd, avg_wd_jsd, avg_kst, avg_tvd, avg_kst_tvd, density_err_per_class_path, 
+                        corr_results, matrix_path, ft_distr_path, ft_distr_paths_per_class, training_run_id=None):
+    sampling = cfg.datagen_method.params.sampling_strategy
+    experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_{sampling}_seed{cfg.seed}_eval"
+    # experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_seed{cfg.seed}_eval"
     next_version = get_next_version_number(experiment_name)
     run_name = f"experiment_{cfg.sampling.method}_version_{next_version}"
 
@@ -123,38 +194,52 @@ def log_eval_experiment(cfg:Config, mle_results, avg_wd, avg_jsd, avg_wd_jsd, av
         experiment_id = experiment.experiment_id
 
     metrics = {
-            'Average_Balanced_Accuracy_Real_All_Models': mle_results['Average Balanced Accuracy (Real)'].mean(),
-            'Average_Balanced_Accuracy_Synthetic_All_Models': mle_results['Average Balanced Accuracy (Synthetic)'].mean(),
-            'Average_Balanced_Accuracy_Diff_All_Models': mle_results['Average Balanced Accuracy Diff'].mean(),
+        'Avg_Balanced_Accuracy_Real_All_Models': mle_results['Avg Balanced Accuracy (Real)'].mean(),
+        'Std_Balanced_Accuracy_Real_All_Models': mle_results['Std Balanced Accuracy (Real)'].mean(),
+        'Avg_Balanced_Accuracy_Synthetic_All_Models': mle_results['Avg Balanced Accuracy (Synthetic)'].mean(),
+        'Std_Balanced_Accuracy_Synthetic_All_Models': mle_results['Std Balanced Accuracy (Synthetic)'].mean(),
+        'Avg_Balanced_Accuracy_Diff_All_Models': mle_results['Avg Balanced Accuracy Diff'].mean(),
 
-            'Average_F1_Score_Class_0_Real_All_Models': mle_results['Average F1 Score (Class 0, Real)'].mean(),
-            'Average_F1_Score_Class_0_Synthetic_All_Models': mle_results['Average F1 Score (Class 0, Synthetic)'].mean(),
-            'Average_F1_Score_Diff_Class 0_All_Models': mle_results['Average F1 Score Diff (Class 0)'].mean(),
+        'Avg_F1_Score_Class_0_Real_All_Models': mle_results['Avg F1 Score (Class 0, Real)'].mean(),
+        'Std_F1_Score_Class_0_Real_All_Models': mle_results['Std F1 Score (Class 0, Real)'].mean(),
+        'Avg_F1_Score_Class_0_Synthetic_All_Models': mle_results['Avg F1 Score (Class 0, Synthetic)'].mean(),
+        'Std_F1_Score_Class_0_Synthetic_All_Models': mle_results['Std F1 Score (Class 0, Synthetic)'].mean(),
+        'Avg_F1_Score_Diff_Class_0_All_Models': mle_results['Avg F1 Score Diff (Class 0)'].mean(),
 
-            'Average_F1_Score_Class_1_Real_All_Models': mle_results['Average F1 Score (Class 1, Real)'].mean(),
-            'Average_F1_Score_Class_1_Synthetic_All_Models': mle_results['Average F1 Score (Class 1, Synthetic)'].mean(),
-            'Average_F1_Score_Diff_Class 1_All_Models': mle_results['Average F1 Score Diff (Class 1)'].mean(),
+        'Avg_F1_Score_Class_1_Real_All_Models': mle_results['Avg F1 Score (Class 1, Real)'].mean(),
+        'Std_F1_Score_Class_1_Real_All_Models': mle_results['Std F1 Score (Class 1, Real)'].mean(),
+        'Avg_F1_Score_Class_1_Synthetic_All_Models': mle_results['Avg F1 Score (Class 1, Synthetic)'].mean(),
+        'Std_F1_Score_Class_1_Synthetic_All_Models': mle_results['Std F1 Score (Class 1, Synthetic)'].mean(),
+        'Avg_F1_Score_Diff_Class_1_All_Models': mle_results['Avg F1 Score Diff (Class 1)'].mean(),
 
-            'Average_F1_Score_Real_All_Models': mle_results['Average F1 Score (Real)'].mean(),
-            'Average_F1_Score_Synthetic_All_Models': mle_results['Average F1 Score (Synthetic)'].mean(),
-            'Average_F1_Score_Diff_All_Models': mle_results['Average F1 Score Diff'].mean(),
+        'Avg_F1_Score_Real_All_Models': mle_results['Avg F1 Score (Real)'].mean(),
+        'Std_F1_Score_Real_All_Models': mle_results['Std F1 Score (Real)'].mean(),
+        'Avg_F1_Score_Synthetic_All_Models': mle_results['Avg F1 Score (Synthetic)'].mean(),
+        'Std_F1_Score_Synthetic_All_Models': mle_results['Std F1 Score (Synthetic)'].mean(),
+        'Avg_F1_Score_Diff_All_Models': mle_results['Avg F1 Score Diff'].mean(),
 
-            'Average_AUC_ROC_Real_All_Models': mle_results['Average AUC-ROC (Real)'].mean(),
-            'Average_AUC_ROC_Synthetic_All_Models': mle_results['Average AUC-ROC (Synthetic)'].mean(),
-            'Average_AUC_ROC_Diff_All_Models': mle_results['Average AUC-ROC Diff'].mean(),
+        'Avg_AUC_ROC_Real_All_Models': mle_results['Avg AUC-ROC (Real)'].mean(),
+        'Std_AUC_ROC_Real_All_Models': mle_results['Std AUC-ROC (Real)'].mean(),
+        'Avg_AUC_ROC_Synthetic_All_Models': mle_results['Avg AUC-ROC (Synthetic)'].mean(),
+        'Std_AUC_ROC_Synthetic_All_Models': mle_results['Std AUC-ROC (Synthetic)'].mean(),
+        'Avg_AUC_ROC_Diff_All_Models': mle_results['Avg AUC-ROC Diff'].mean(),
 
-            "Average_WD": avg_wd,
-            "Average_JSD": avg_jsd,
-            "Average_WD/JSD": avg_wd_jsd,
-            "Average_KST": avg_kst,
-            "Average_TVD": avg_tvd,
-            "Average_KST/TVD": avg_kst_tvd,
-            "Pearson_Pairwise_Correlation_Score": corr_results,
-            # "Alpha-Precision": 0.0,
-            # "Beta-Recall": 0.0,
-        }
+        "Avg_WD": avg_wd,
+        "Avg_JSD": avg_jsd,
+        "Avg_WD/JSD": avg_wd_jsd,
+        "Avg_KST": avg_kst,
+        "Avg_TVD": avg_tvd,
+        "Avg_KST/TVD": avg_kst_tvd,
+        "Pearson_Pairwise_Correlation_Score": corr_results,
+        # "Alpha-Precision": 0.0,
+        # "Beta-Recall": 0.0,
+    }
+
 
     with mlflow.start_run(experiment_id=experiment_id, run_name=run_name):
+
+        if training_run_id:
+            mlflow.set_tag("training_run_id", training_run_id)
 
         # log original train and test datasets
         log_csv(cfg.paths.processed_data_dir, cfg.dataset.splits.train.path, "Original train data")
@@ -167,10 +252,27 @@ def log_eval_experiment(cfg:Config, mle_results, avg_wd, avg_jsd, avg_wd_jsd, av
         # log plots
         log_artifact_with_info(matrix_path, "Absolute differences between correlation matrices")
         log_artifact_with_info(ft_distr_path, "Feature distribution plots")
+        for ft_distr_path_per_class in ft_distr_paths_per_class:
+            log_artifact_with_info(ft_distr_path_per_class, "Feature distribution plots per class")
 
         # log classification report
-        log_csv(f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}", "mle_score.csv", f"Machine Learning Efficacy results for '{cfg.datagen_method.name}'")
+        log_csv(f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/{cfg.datagen_method.params.sampling_strategy}/", "mle_score.csv", f"Machine Learning Efficacy results for '{cfg.datagen_method.name}'")
+        
+        # log the density error results per class
+        log_csv(density_err_per_class_path, "density_error_per_class.csv", f"Density error results per class for '{cfg.datagen_method.name}'")
 
         # log the rest of the metrics
         mlflow.log_metrics(metrics)
+        try:
+            df_per_class = pd.read_csv(os.path.join(density_err_per_class_path, "density_error_per_class.csv"))
+            for _, row in df_per_class.iterrows():
+                class_id = row["class"]
+                mlflow.log_metric(f"Class_{class_id}_WD", row["WD"])
+                mlflow.log_metric(f"Class_{class_id}_JSD", row["JSD"])
+                mlflow.log_metric(f"Class_{class_id}_WD/JSD", row["WD/JSD"])
+                mlflow.log_metric(f"Class_{class_id}_KST", row["KST"])
+                mlflow.log_metric(f"Class_{class_id}_TVD", row["TVD"])
+                mlflow.log_metric(f"Class_{class_id}_KST/TVD", row["KST/TVD"])
+        except Exception as e:
+            _log.warning(f"Could not log per-class metrics to MLflow: {e}")
         _log.info("All evaluation metrics are logged to the MLflow server.")

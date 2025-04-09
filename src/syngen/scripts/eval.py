@@ -3,6 +3,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
 import logging
+import os
 import joblib
 import hydra
 from omegaconf import DictConfig as Config
@@ -17,7 +18,7 @@ from xgboost import XGBClassifier
 from lightgbm import LGBMClassifier
 from catboost import CatBoostClassifier
 from sklearn.neighbors import NearestNeighbors
-from scripts.my_mlflow import log_eval_experiment
+from .my_mlflow import log_eval_experiment
 
 
 _log = logging.getLogger(__name__)
@@ -47,7 +48,12 @@ classifiers = {
 
 
 def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
-    results = {}
+
+    _log.info("Starting MLE evaluation...")
+
+    _log.info(f"Real data shape: {real_data.shape}, Synthetic data shape: {synthetic_data.shape}, Test data shape: {test_data.shape}")
+
+    results = []
     
     X_real = real_data.drop(columns=[cfg.dataset.target_column])
     y_real = real_data[cfg.dataset.target_column]
@@ -59,6 +65,8 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
     y_test = test_data[cfg.dataset.target_column]
     
     for name, clf in classifiers.items():
+        _log.info(f"Evaluating classifier: {name}") 
+
         balanced_acc_real_arr = np.zeros(n_runs)
         balanced_acc_syn_arr = np.zeros(n_runs)
         
@@ -83,6 +91,8 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
 
         # average results over 'n_runs' runs for each model
         for i in range(n_runs):
+            _log.info(f"  → Run {i + 1}/{n_runs} for {name}")
+
             clf_real = clf.__class__(**clf.get_params())  
             clf_real.fit(X_real, y_real)
             real_preds = clf_real.predict(X_test)
@@ -121,35 +131,63 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
             auc_syn_arr[i] = roc_auc_score(y_test, syn_preds)
 
         # save best models
-        joblib.dump(best_real_model, f'{cfg.paths.MLE_models_dir}{cfg.datagen_method.name}/{cfg.dataset.name}/{name}_best_real_model.pkl')
-        joblib.dump(best_syn_model, f'{cfg.paths.MLE_models_dir}{cfg.datagen_method.name}/{cfg.dataset.name}/{name}_best_synth_model.pkl')
+        model_dir = os.path.join(
+            cfg.paths.MLE_models_dir,
+            cfg.datagen_method.name,
+            cfg.dataset.name
+        )
+        os.makedirs(model_dir, exist_ok=True)
 
-        results[name] = {
-            'Average Balanced Accuracy (Real)': np.mean(balanced_acc_real_arr),
-            'Average Balanced Accuracy (Synthetic)': np.mean(balanced_acc_syn_arr),
-            'Average Balanced Accuracy Diff': np.mean(balanced_acc_syn_arr - balanced_acc_real_arr),
+        real_model_path = os.path.join(model_dir, f"{name}_best_real_model.pkl")
+        syn_model_path = os.path.join(model_dir, f"{name}_best_synth_model.pkl")
 
-            'Average F1 Score (Class 0, Real)': np.mean(f1_score_real_class0_arr),
-            'Average F1 Score (Class 0, Synthetic)': np.mean(f1_score_syn_class0_arr),
-            'Average F1 Score Diff (Class 0)': np.mean(f1_score_syn_class0_arr - f1_score_real_class0_arr),
+        _log.info(f"Saving best REAL model for {name} to: {real_model_path}")
+        joblib.dump(best_real_model, real_model_path)
 
-            'Average F1 Score (Class 1, Real)': np.mean(f1_score_real_class1_arr),
-            'Average F1 Score (Class 1, Synthetic)': np.mean(f1_score_syn_class1_arr),
-            'Average F1 Score Diff (Class 1)': np.mean(f1_score_syn_class1_arr - f1_score_real_class1_arr),
+        _log.info(f"Saving best SYNTH model for {name} to: {syn_model_path}")
+        joblib.dump(best_syn_model, syn_model_path)
 
-            'Average F1 Score (Real)': np.mean(f1_score_real_arr),
-            'Average F1 Score (Synthetic)': np.mean(f1_score_syn_arr),
-            'Average F1 Score Diff': np.mean(f1_score_syn_arr - f1_score_real_arr),
+        results.append({
+            'Classifier': name,
+            'Avg Balanced Accuracy (Real)': np.mean(balanced_acc_real_arr),
+            'Std Balanced Accuracy (Real)': np.std(balanced_acc_real_arr),
+            'Avg Balanced Accuracy (Synthetic)': np.mean(balanced_acc_syn_arr),
+            'Std Balanced Accuracy (Synthetic)': np.std(balanced_acc_syn_arr),
+            'Avg Balanced Accuracy Diff': np.mean(balanced_acc_syn_arr - balanced_acc_real_arr),
 
-            'Average AUC-ROC (Real)': np.mean(auc_real_arr),
-            'Average AUC-ROC (Synthetic)': np.mean(auc_syn_arr),
-            'Average AUC-ROC Diff': np.mean(auc_syn_arr - auc_real_arr),
+            'Avg F1 Score (Class 0, Real)': np.mean(f1_score_real_class0_arr),
+            'Std F1 Score (Class 0, Real)': np.std(f1_score_real_class0_arr),
+            'Avg F1 Score (Class 0, Synthetic)': np.mean(f1_score_syn_class0_arr),
+            'Std F1 Score (Class 0, Synthetic)': np.std(f1_score_syn_class0_arr),
+            'Avg F1 Score Diff (Class 0)': np.mean(f1_score_syn_class0_arr - f1_score_real_class0_arr),
+
+            'Avg F1 Score (Class 1, Real)': np.mean(f1_score_real_class1_arr),
+            'Std F1 Score (Class 1, Real)': np.std(f1_score_real_class1_arr),
+            'Avg F1 Score (Class 1, Synthetic)': np.mean(f1_score_syn_class1_arr),
+            'Std F1 Score (Class 1, Synthetic)': np.std(f1_score_syn_class1_arr),
+            'Avg F1 Score Diff (Class 1)': np.mean(f1_score_syn_class1_arr - f1_score_real_class1_arr),
+
+            'Avg F1 Score (Real)': np.mean(f1_score_real_arr),
+            'Std F1 Score (Real)': np.std(f1_score_real_arr),
+            'Avg F1 Score (Synthetic)': np.mean(f1_score_syn_arr),
+            'Std F1 Score (Synthetic)': np.std(f1_score_syn_arr),
+            'Avg F1 Score Diff': np.mean(f1_score_syn_arr - f1_score_real_arr),
+
+            'Avg AUC-ROC (Real)': np.mean(auc_real_arr),
+            'Std AUC-ROC (Real)': np.std(auc_real_arr),
+            'Avg AUC-ROC (Synthetic)': np.mean(auc_syn_arr),
+            'Std AUC-ROC (Synthetic)': np.std(auc_syn_arr),
+            'Avg AUC-ROC Diff': np.mean(auc_syn_arr - auc_real_arr),
 
             'Confusion Matrix of Best Model (Real)': best_real_cm.tolist(),
             'Confusion Matrix of Best Model (Synthetic)': best_syn_cm.tolist(),
-        }
+        })
 
-    mle_results = pd.DataFrame(results).T
+        _log.info(f"Finished evaluating {name}.")
+
+    mle_results = pd.DataFrame(results)#.T
+    _log.info("MLE evaluation completed successfully.")
+
     return mle_results
 
 
@@ -165,6 +203,7 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
 
 
 def compute_jsd(p, q):
+    _log.debug("Computing Jensen-Shannon Divergence...")
     p = np.array(p)
     q = np.array(q)
 
@@ -181,6 +220,8 @@ def compute_density_error_WD_JSD(real_data, synthetic_data):
     Compute column-wise density estimation error using Wasserstein Distance (WD) for numerical
     columns and the Jensen-Shannon Divergence (JSD) for categorical columns.
     """
+    _log.info("Computing density error with Wasserstein Distance (WD) and Jensen-Shannon Divergence (JSD)...")
+
     errors_wd = []
     errors_jsd = []
     
@@ -214,6 +255,7 @@ def compute_density_error_KST_TVD(real_data, synthetic_data):
     Column-wise density estimation error using Kolmogorov-SirnovTest (KST) for numerical
     columns and the Total Variation Distance (TVD) for categorical columns.
     """
+    _log.info("Computing density error with Kolmogorov-Smirnov Test (KST) and Total Variation Distance (TVD)...")
     errors_kst = []
     errors_tvd = []
     
@@ -236,26 +278,66 @@ def compute_density_error_KST_TVD(real_data, synthetic_data):
 
 
 def compute_pairwise_correlation_error(real_corr, synthetic_corr):
+    _log.info("Computing pairwise correlation error...")
     # error rate for pairwise column correlations
     error_matrix = np.abs(real_corr - synthetic_corr)
     return error_matrix.mean().mean() * 100
+
+
+def compute_density_error_per_class(real_data, synthetic_data, cfg: Config):
+    """
+    Compute WD and JSD per class between real and synthetic datasets.
+    """
+    _log.info("Computing per-class distribution metrics...")
+    target_col = cfg.dataset.target_column
+    classes = sorted(real_data[target_col].unique())
+    results = []
+
+    for cls in classes:
+        real_subset = real_data[real_data[target_col] == cls]
+        synth_subset = synthetic_data[synthetic_data[target_col] == cls]
+
+        wd, jsd, wd_jsd = compute_density_error_WD_JSD(real_subset, synth_subset)
+        kst, tvd, kst_tvd = compute_density_error_KST_TVD(real_subset, synth_subset)
+
+        results.append({
+            "class": cls,
+            "WD": wd,
+            "JSD": jsd,
+            "WD/JSD": wd_jsd,
+            "KST": kst,
+            "TVD": tvd,
+            "KST/TVD": kst_tvd,
+        })
+
+    df = pd.DataFrame(results)
+    save_path = f"{cfg.paths.results_dir}{cfg.datagen_method.name}/{cfg.dataset.name}/{cfg.datagen_method.params.sampling_strategy}"
+    os.makedirs(os.path.dirname(save_path), exist_ok=True)
+    df.to_csv(f"{save_path}/density_error_per_class.csv", index=False)
+    _log.info(f"Saved per-class metrics to: {save_path}")
+    return save_path
 
 
 def plot_correlation_error(real_corr, synth_corr, cfg: Config):
     """
     Absolute differences between correlation matrices of real and synthetic datasets
     """
+    _log.info("Plotting correlation error heatmap...")
     error_matrix = np.abs(real_corr - synth_corr)
     plt.figure(figsize=(10, 8))
     sns.heatmap(error_matrix, annot=False, cmap='Reds', cbar=True)
     plt.title(f'Absolute Correlation Difference - {cfg.datagen_method.name} ({cfg.dataset.name})')
-    plt.savefig(f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/correlation_difference.png")
+    save_fig_path = f"{cfg.paths.results_dir}{cfg.datagen_method.name}/{cfg.dataset.name}/{cfg.datagen_method.params.sampling_strategy}"
+    os.makedirs(os.path.dirname(save_fig_path), exist_ok=True)
+    save_path = f"{save_fig_path}/correlation_difference.png"
+    plt.savefig(save_path)
     plt.close()
 
-    return f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/correlation_difference.png"
+    return save_path
 
 
 def plot_feature_distributions(real_data, synthetic_data, cfg: Config):
+    _log.info("Plotting feature distributions for numerical and categorical columns...")
     num_cols = real_data.select_dtypes(include=[np.number]).columns
     cat_cols = real_data.select_dtypes(exclude=[np.number]).columns
     
@@ -292,34 +374,105 @@ def plot_feature_distributions(real_data, synthetic_data, cfg: Config):
     for j in range(total_features, len(axes)):
         fig.delaxes(axes[j])
     
+    save_fig_path = f'{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/{cfg.datagen_method.params.sampling_strategy}'
+    os.makedirs(os.path.dirname(save_fig_path), exist_ok=True)
+    save_path = f"{save_fig_path}/feature_distributions.png"
     plt.tight_layout()
-    plt.savefig(f'{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/feature_distributions.png')
+    plt.savefig(save_path)
     plt.close()
 
-    return f'{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/feature_distributions.png'
+    return save_path
+
+
+def plot_feature_distributions_per_class(real_data, synthetic_data, cfg: Config):
+    """
+    Plot per-class feature distributions between real and synthetic data.
+    """
+    _log.info("Plotting per-class feature distributions...")
+    target_col = cfg.dataset.target_column
+    output_dir = f'{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/{cfg.datagen_method.params.sampling_strategy}/per_class_feature_distributions'
+    os.makedirs(output_dir, exist_ok=True)
+
+    classes = sorted(real_data[target_col].unique())
+    feature_cols = [col for col in real_data.columns if col != target_col]
+
+    fig_paths = []
+
+    for cls in classes:
+        real_subset = real_data[real_data[target_col] == cls]
+        synth_subset = synthetic_data[synthetic_data[target_col] == cls]
+
+        num_cols = real_subset.select_dtypes(include=[np.number]).columns
+        cat_cols = real_subset.select_dtypes(exclude=[np.number]).columns
+
+        total_features = len(num_cols) + len(cat_cols)
+        cols_per_row = 3
+        nrows = int(np.ceil(total_features / cols_per_row))
+
+        fig, axes = plt.subplots(nrows=nrows, ncols=cols_per_row, figsize=(15, nrows * 2))
+        axes = axes.flatten()
+
+        for i, col in enumerate(num_cols):
+            sns.histplot(real_subset[col], label='Real', color='blue', kde=True, alpha=0.5, ax=axes[i])
+            sns.histplot(synth_subset[col], label='Synthetic', color='red', kde=True, alpha=0.5, ax=axes[i])
+            axes[i].set_title(f"{col}")
+            axes[i].legend()
+
+        for i, col in enumerate(cat_cols, start=len(num_cols)):
+            real_counts = real_subset[col].value_counts(normalize=True)
+            synth_counts = synth_subset[col].value_counts(normalize=True)
+            categories = set(real_counts.index).union(set(synth_counts.index))
+            real_vals = [real_counts.get(cat, 0) for cat in categories]
+            synth_vals = [synth_counts.get(cat, 0) for cat in categories]
+            x = np.arange(len(categories))
+            width = 0.4
+            axes[i].bar(x - width/2, real_vals, width=width, label='Real', color='blue')
+            axes[i].bar(x + width/2, synth_vals, width=width, label='Synthetic', color='red')
+            axes[i].set_xticks(x)
+            axes[i].set_xticklabels(categories, rotation=45)
+            axes[i].set_title(f"{col}")
+            axes[i].legend()
+
+        for j in range(total_features, len(axes)):
+            fig.delaxes(axes[j])
+
+        plt.tight_layout()
+        fig_path = f'{output_dir}/feature_distributions_per_class_{cls}.png'
+        # os.makedirs(os.path.dirname(fig_path), exist_ok=True)
+        plt.savefig(fig_path)
+        plt.close()
+        _log.info(f"Saved per-class distribution plot for class {cls} to {fig_path}")
+        fig_paths.append(fig_path)
+    
+    return fig_paths
 
 
 def evaluate_correlation(real_data, synthetic_data, cfg: Config):
+    _log.info("Evaluating correlation differences between real and synthetic data...")
     num_cols = ["num__" + col for col in cfg.dataset.preprocess.num_columns]  # add prefix
     real_corr_matrix = real_data[num_cols].corr(method='pearson')  # Pearson correlation matrix
     synth_corr_matrix = synthetic_data[num_cols].corr(method='pearson')
 
     # Save correlation matrices separately
-    real_corr_matrix.to_csv(f'{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/real_correlation_matrix.csv', index=False)
-    synth_corr_matrix.to_csv(f'{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/synth_correlation_matrix.csv', index=False)
+    output_dir = f'{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/{cfg.datagen_method.params.sampling_strategy}'
+    os.makedirs(output_dir, exist_ok=True)
+    real_corr_matrix.to_csv(f'{output_dir}/real_correlation_matrix.csv', index=False)
+    synth_corr_matrix.to_csv(f'{output_dir}/synth_correlation_matrix.csv', index=False)
+    _log.info(f"Saved correlation matrices to {output_dir}")
 
     error_rate = compute_pairwise_correlation_error(real_corr_matrix, synth_corr_matrix)
     print(f"Pairwise Column Correlation Error: {error_rate:.2f}%")
 
     corr_error_plot_path = plot_correlation_error(real_corr_matrix, synth_corr_matrix, cfg)
     feature_distribution_plot_path = plot_feature_distributions(real_data, synthetic_data, cfg)
+    feature_distribution_plot_path_per_class = plot_feature_distributions_per_class(real_data, synthetic_data, cfg)
 
     # compute improvement percentage wrt to baseline error (TBD)
     # baseline_error = 0.0
     # improvement = ((baseline_error - error_rate) / baseline_error) * 100
     # print(f"Improvement: {improvement:.1f}% ↓")
 
-    return error_rate, corr_error_plot_path, feature_distribution_plot_path
+    return error_rate, corr_error_plot_path, feature_distribution_plot_path, feature_distribution_plot_path_per_class
 
 
 def compute_high_density(real_data, synthetic_data, cfg: Config):
@@ -331,11 +484,13 @@ def compute_high_density(real_data, synthetic_data, cfg: Config):
     pass
 
 
-@hydra.main(version_base=None, config_path='../conf', config_name="datagen")
-def run_evaluation(cfg: Config):
+# @hydra.main(version_base=None, config_path='../conf', config_name="datagen")
+def run_evaluation(cfg: Config, training_run_id = None):
+    _log.info("Starting run_evaluation process...")
+    
     real_data = pd.read_csv(f"{cfg.paths.processed_data_dir}{cfg.dataset.splits.train.path}")
     test_data = pd.read_csv(f"{cfg.paths.processed_data_dir}{cfg.dataset.splits.test.path}")
-    synthetic_data = pd.read_csv(f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/{cfg.dataset.synthetic_path}")
+    synthetic_data = pd.read_csv(f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/{cfg.datagen_method.params.sampling_strategy}/{cfg.dataset.synthetic_path}")
 
     # Check if target column exists
     # if cfg.dataset.target_column not in real_data.columns:
@@ -354,7 +509,14 @@ def run_evaluation(cfg: Config):
 
     # Run evaluation
     mle_results = evaluate_mle(real_data, synthetic_data, test_data, cfg)
-    mle_results.to_csv(f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/mle_score.csv", index=True)
+    mle_dir = os.path.join(
+        cfg.paths.results_dir,
+        cfg.datagen_method.name,
+        cfg.dataset.name,
+        cfg.datagen_method.params.sampling_strategy
+    )
+    os.makedirs(mle_dir, exist_ok=True)
+    mle_results.to_csv(f"{mle_dir}/mle_score.csv", index=True)
     _log.info(f"MLE scores calculated")
 
     avg_wd, avg_jsd, avg_wd_jsd = compute_density_error_WD_JSD(real_data, synthetic_data)
@@ -363,27 +525,35 @@ def run_evaluation(cfg: Config):
     avg_kst, avg_tvd, avg_kst_tvd = compute_density_error_KST_TVD(real_data, synthetic_data)
     _log.info(f"'KST average (numerical columns)': {avg_kst}, 'TVD average (categorical columns)': {avg_tvd}, 'Average both': {avg_kst_tvd}")
 
-    corr_results, matrix_path, ft_distr_path = evaluate_correlation(real_data, synthetic_data, cfg)
+    density_err_per_class_path = compute_density_error_per_class(real_data, synthetic_data, cfg)
+    _log.info(f"Per-class density errors saved to: {density_err_per_class_path}")
+
+    corr_results, matrix_path, ft_distr_path, ft_distr_paths_per_class = evaluate_correlation(real_data, synthetic_data, cfg)
     _log.info(f"Correlation Evaluation: {corr_results}")
+
 
     # density_results = evaluate_high_density(real_data, synthetic_data)
     # print("\nHigh-Density Evaluation:\n", density_results)
 
-    # Log evaluation experiment
-    log_eval_experiment(
-        cfg=cfg, 
-        mle_results=mle_results,
-        avg_wd=avg_wd,
-        avg_jsd=avg_jsd,
-        avg_wd_jsd=avg_wd_jsd,
-        avg_kst=avg_kst,
-        avg_tvd=avg_tvd,
-        avg_kst_tvd=avg_kst_tvd,
-        corr_results=corr_results,
-        matrix_path=matrix_path,
-        ft_distr_path=ft_distr_path
-        )
-    _log.info(f"Eval metrics saved to MLflow server.")
+    if (cfg.mlflow):
+        # Log evaluation experiment
+        log_eval_experiment(
+            cfg=cfg, 
+            mle_results=mle_results,
+            avg_wd=avg_wd,
+            avg_jsd=avg_jsd,
+            avg_wd_jsd=avg_wd_jsd,
+            avg_kst=avg_kst,
+            avg_tvd=avg_tvd,
+            avg_kst_tvd=avg_kst_tvd,
+            density_err_per_class_path=density_err_per_class_path,
+            corr_results=corr_results,
+            matrix_path=matrix_path,
+            ft_distr_path=ft_distr_path,
+            ft_distr_paths_per_class=ft_distr_paths_per_class,
+            training_run_id=training_run_id
+            )
+        _log.info(f"Eval metrics saved to MLflow server.")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,5 @@
 name: smote
-description: Oversample the minority class using SMOTE
 
 params:
   random_state: 42
-  sampling_strategy: 'minority'
+  sampling_strategy: 'all'  # possible values: 'minority', 'not majority', 'all' or '' (which means all 3)

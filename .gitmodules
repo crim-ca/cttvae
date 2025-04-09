@@ -1,0 +1,3 @@
+[submodule "src/syngen/models/tabddpm/external/tabddpm"]
+	path = src/syngen/models/tabddpm/external/tabddpm
+	url = https://github.com/yandex-research/tab-ddpm.git

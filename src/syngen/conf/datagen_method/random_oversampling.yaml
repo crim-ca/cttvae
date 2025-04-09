@@ -1,6 +1,5 @@
 name: random_oversampling
-description: Randomly oversample the minority class.
 
 params:
   random_state: 42
-  sampling_strategy: 'minority'
+  sampling_strategy: 'minority' # possible values: 'minority', 'not majority', 'all' or '' (which means all 3)
