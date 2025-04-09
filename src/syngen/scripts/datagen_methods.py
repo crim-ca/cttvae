@@ -59,7 +59,13 @@ class RandomOverSampling(InterpolationMethods):
 
     def __init__(self, sampling_strategy='minority', random_state=None):
         super().__init__(sampling_strategy, random_state)
-        self.sampler = RandomOverSampler(sampling_strategy=sampling_strategy, random_state=random_state)
+        if sampling_strategy != "all":
+            self.sampler = RandomOverSampler(sampling_strategy=sampling_strategy, random_state=random_state)
+
+
+    def _resample_class(self, X_cls: np.ndarray, n_samples: int) -> np.ndarray:
+        idxs = np.random.choice(len(X_cls), size=n_samples, replace=True)
+        return X_cls[idxs]
 
     
     def _generate_fully_synthetic(self, cfg: Config, df: pd.DataFrame):
@@ -80,7 +86,7 @@ class RandomOverSampling(InterpolationMethods):
             synthetic_parts.append(synth_df)
 
         synthetic_df = pd.concat(synthetic_parts, axis=0).reset_index(drop=True)
-        save_synthetic_data(cfg, df=None, synthetic_data=synthetic_df)
+        save_synthetic_data(cfg, df, synthetic_data=synthetic_df)
         return synthetic_df
 
     
