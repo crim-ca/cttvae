@@ -37,11 +37,6 @@ class InterpolationMethods(ABC):
         self.sampling_strategy = sampling_strategy
         self.random_state = random_state
 
-    
-    @abstractmethod
-    def _generate_fully_synthetic(self, cfg:Config, df):
-        pass
-
 
     def generate(self, cfg:Config, df):
         target_col = cfg.dataset.target_column
@@ -59,42 +54,7 @@ class RandomOverSampling(InterpolationMethods):
 
     def __init__(self, sampling_strategy='minority', random_state=None):
         super().__init__(sampling_strategy, random_state)
-        if sampling_strategy != "all":
-            self.sampler = RandomOverSampler(sampling_strategy=sampling_strategy, random_state=random_state)
-
-
-    def _resample_class(self, X_cls: np.ndarray, n_samples: int) -> np.ndarray:
-        idxs = np.random.choice(len(X_cls), size=n_samples, replace=True)
-        return X_cls[idxs]
-
-    
-    def _generate_fully_synthetic(self, cfg: Config, df: pd.DataFrame):
-        target_col = cfg.dataset.target_column
-        n_total = len(df)
-
-        proportions = df[target_col].value_counts(normalize=True)
-        samples_per_class = {cls: int(n_total * prop) for cls, prop in proportions.items()}
-        synthetic_parts = []
-
-        for cls, n_samples in samples_per_class.items():
-            class_df = df[df[target_col] == cls].reset_index(drop=True)
-            if len(class_df) < 2 or n_samples == 0:
-                continue
-            samples = self._resample_class(class_df.drop(columns=[target_col]).values, n_samples)
-            synth_df = pd.DataFrame(samples, columns=class_df.columns.drop(target_col))
-            synth_df[target_col] = cls
-            synthetic_parts.append(synth_df)
-
-        synthetic_df = pd.concat(synthetic_parts, axis=0).reset_index(drop=True)
-        save_synthetic_data(cfg, df, synthetic_data=synthetic_df)
-        return synthetic_df
-
-    
-    def generate(self, cfg: Config, df: pd.DataFrame):
-        if self.sampling_strategy == "all":
-            return self._generate_fully_synthetic(cfg, df)
-        else:
-            return super().generate(cfg, df)
+        self.sampler = RandomOverSampler(sampling_strategy=sampling_strategy, random_state=random_state)
 
 
 class Smote(InterpolationMethods):

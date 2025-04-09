@@ -2,4 +2,4 @@ name: random_oversampling
 
 params:
   random_state: 42
-  sampling_strategy: 'all' # possible values: 'minority', 'not majority', 'all' or '' (which means all 3)
+  sampling_strategy: 'minority' # possible values: 'minority', 'not majority', 'all' or '' (which means all 3)
