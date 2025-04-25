@@ -6,6 +6,9 @@ import logging
 import os
 import joblib
 import hydra
+import pickle
+from src.syngen.model.transformer import ConditionalTransformer
+# from src.syngen.scripts.datagen_methods import TransformerGenerator
 from omegaconf import DictConfig as Config
 from scipy.stats import ks_2samp, gaussian_kde, wasserstein_distance, entropy
 from scipy.spatial.distance import cdist, jensenshannon
@@ -19,6 +22,10 @@ from lightgbm import LGBMClassifier
 from catboost import CatBoostClassifier
 from sklearn.neighbors import NearestNeighbors
 from .my_mlflow import log_eval_experiment
+from sklearn.preprocessing import LabelEncoder
+from sklearn.cluster import KMeans
+from sklearn.preprocessing import StandardScaler, OneHotEncoder, LabelEncoder
+from sklearn.compose import ColumnTransformer
 
 
 _log = logging.getLogger(__name__)
@@ -91,7 +98,7 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
 
         # average results over 'n_runs' runs for each model
         for i in range(n_runs):
-            _log.info(f"  → Run {i + 1}/{n_runs} for {name}")
+            _log.info(f"Run {i + 1}/{n_runs} for {name}")
 
             clf_real = clf.__class__(**clf.get_params())  
             clf_real.fit(X_real, y_real)
@@ -449,7 +456,7 @@ def plot_feature_distributions_per_class(real_data, synthetic_data, cfg: Config)
 
 def evaluate_correlation(real_data, synthetic_data, cfg: Config):
     _log.info("Evaluating correlation differences between real and synthetic data...")
-    num_cols = ["num__" + col for col in cfg.dataset.preprocess.num_columns]  # add prefix
+    num_cols = ["num__" + col for col in cfg.dataset.numerical_columns]  # add prefix ['CreditScore_quant', 'Age_quant', 'Tenure_quant', 'Balance_quant', 'NumOfProducts_quant', 'EstimatedSalary_quant'] #
     real_corr_matrix = real_data[num_cols].corr(method='pearson')  # Pearson correlation matrix
     synth_corr_matrix = synthetic_data[num_cols].corr(method='pearson')
 
@@ -484,6 +491,29 @@ def compute_high_density(real_data, synthetic_data, cfg: Config):
     pass
 
 
+def preprocess(cfg: Config, df: pd.DataFrame) -> pd.DataFrame:
+    df = df.dropna()
+    X = df.drop(columns=[cfg.dataset.target_column])
+    y = df[cfg.dataset.target_column]
+
+    preprocessor = ColumnTransformer(
+        transformers=[
+            ('num', StandardScaler(), list(cfg.dataset.numerical_columns)),
+            ('cat', OneHotEncoder(handle_unknown='ignore'), list(cfg.dataset.categorical_columns))
+        ],
+        remainder='passthrough',
+    )
+
+    X_processed = preprocessor.fit_transform(X)
+
+    # Convert the processed data back to a DataFrame
+    feature_names = preprocessor.get_feature_names_out()
+    X_processed_df = pd.DataFrame(X_processed, columns=feature_names, index=df.index)
+    X_processed_df[cfg.dataset.target_column] = y  # Add the target column back
+    
+    return X_processed_df
+
+
 # @hydra.main(version_base=None, config_path='../conf', config_name="datagen")
 def run_evaluation(cfg: Config, training_run_id = None):
     _log.info("Starting run_evaluation process...")
@@ -491,21 +521,21 @@ def run_evaluation(cfg: Config, training_run_id = None):
     real_data = pd.read_csv(f"{cfg.paths.processed_data_dir}{cfg.dataset.splits.train.path}")
     test_data = pd.read_csv(f"{cfg.paths.processed_data_dir}{cfg.dataset.splits.test.path}")
     synthetic_data = pd.read_csv(f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/{cfg.datagen_method.params.sampling_strategy}/{cfg.dataset.synthetic_path}")
+    # print(real_data.columns)
+    # print(synthetic_data.columns)
+    # print(test_data.columns)
 
-    # Check if target column exists
-    # if cfg.dataset.target_column not in real_data.columns:
-    #     raise KeyError(f"Target column '{cfg.dataset.target_column}' not found in 'real_data' columns: {real_data.columns}")
-
-    # if cfg.dataset.target_column not in synthetic_data.columns:
-    #     raise KeyError(f"Target column '{cfg.dataset.target_column}' not found in synthetic_data columns: {synthetic_data.columns}")
-
-    # if cfg.dataset.target_column not in test_data.columns:
-    #     raise KeyError(f"Target column '{cfg.dataset.target_column}' not found in 'test_data' columns: {test_data.columns}")
+    real_data = preprocess(cfg, real_data)
+    synthetic_data = preprocess(cfg, synthetic_data)
+    test_data = preprocess(cfg, test_data)
+    # print(real_data.columns)
+    # print(synthetic_data.columns)
+    # print(test_data.columns)
 
     # Remove special characters from column names
-    real_data.columns = real_data.columns.str.replace(r"[\[\]<>]", "", regex=True)
-    synthetic_data.columns = synthetic_data.columns.str.replace(r"[\[\]<>]", "", regex=True)
-    test_data.columns = test_data.columns.str.replace(r"[\[\]<>]", "", regex=True)
+    # real_data.columns = real_data.columns.str.replace(r"[\[\]<>]", "", regex=True)
+    # synthetic_data.columns = synthetic_data.columns.str.replace(r"[\[\]<>]", "", regex=True)
+    # test_data.columns = test_data.columns.str.replace(r"[\[\]<>]", "", regex=True)
 
     # Run evaluation
     mle_results = evaluate_mle(real_data, synthetic_data, test_data, cfg)

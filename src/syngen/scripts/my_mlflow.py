@@ -123,6 +123,49 @@ def log_tvae_metrics(datagen_method, save_path):
     plt.close()
 
 
+def log_transformer_metrics(datagen_method, save_path):
+    history = datagen_method.model.training_history
+
+    # Convert training history to DataFrame
+    loss_df = pd.DataFrame({
+        "Epoch": list(range(1, len(history) + 1)),
+        "Loss": history, #["epoch_loss"],
+        # "Loss_Categorical": history["epoch_loss_cat"],
+        # "Loss_Numerical": history["epoch_loss_num"]
+    })
+
+    # Save CSV
+    loss_csv_path = os.path.join(save_path, "training_loss.csv")
+    loss_df.to_csv(loss_csv_path, index=False)
+    log_artifact_with_info(loss_csv_path, "Transformer training metrics")
+
+    # Log metrics to MLflow per epoch
+    for _, row in loss_df.iterrows():
+        epoch = int(row["Epoch"])
+        mlflow.log_metric("loss", row["Loss"], step=epoch)
+        # mlflow.log_metric("loss_cat", row["Loss_Categorical"], step=epoch)
+        # mlflow.log_metric("loss_num", row["Loss_Numerical"], step=epoch)
+
+    # Plot all losses
+    plt.figure(figsize=(8, 5))
+    plt.plot(loss_df["Epoch"], loss_df["Loss"], label="Loss")
+    # plt.plot(loss_df["Epoch"], loss_df["Loss_Categorical"], label="Categorical Loss")
+    # plt.plot(loss_df["Epoch"], loss_df["Loss_Numerical"], label="Numerical Loss")
+
+    plt.xlabel("Epoch")
+    plt.ylabel("Loss")
+    plt.title("Transformer Training Losses")
+    plt.legend()
+    plt.grid(True)
+    plt.tight_layout()
+
+    # Save plot
+    loss_plot_path = os.path.join(save_path, "loss_plot.png")
+    plt.savefig(loss_plot_path)
+    log_artifact_with_info(loss_plot_path, "Transformer training plot")
+    plt.close()
+
+
 def log_training_experiment(cfg:Config, datagen_method):
     """
     Logs for data generation methods training.
@@ -142,7 +185,7 @@ def log_training_experiment(cfg:Config, datagen_method):
             "dataset_name": cfg.dataset.name,
             "generation_method": cfg.datagen_method.name,
             "seed": cfg.seed,
-            **datagen_method.model.get_parameters(),
+            # **datagen_method.model.get_parameters(),
             **cfg.datagen_method.params
         })
         model_dir = os.path.join(cfg.paths.datagen_methods_dir, f"{cfg.datagen_method.name}/{cfg.dataset.name}")
@@ -172,6 +215,8 @@ def log_training_experiment(cfg:Config, datagen_method):
             log_gan_metrics(datagen_method, model_dir)
         elif cfg.datagen_method.name == "tvae":
             log_tvae_metrics(datagen_method, model_dir)
+        elif cfg.datagen_method.name == "tabmt":
+            log_transformer_metrics(datagen_method, model_dir)
 
         return run.info.run_id
 

@@ -4,6 +4,7 @@ from omegaconf import DictConfig as Config
 import pandas as pd
 import logging
 from .my_mlflow import log_training_experiment
+from sklearn.model_selection import train_test_split
 from src.syngen.scripts.datagen_methods import *
 
 
@@ -22,6 +23,8 @@ def instantiate_datagen_method(name, params):
         return TVAEGenerator(**params)
     elif name == "copulagan":
         return CopulaGANGenerator(**params)
+    elif name == "tabmt":
+        return TabMTGenerator(**params)
     else:
         raise ValueError(f"Unknown generator method: {name}")
 
@@ -34,7 +37,10 @@ def run_training(cfg:Config) -> None:
 
     # datasets = load_data(name=cfg.dataset.name, data_dir=cfg.paths.data_dir)
 
-    real_data = pd.read_csv(f"{cfg.paths.processed_data_dir}{cfg.dataset.splits.train.path}")
+    real_data = pd.read_csv(f"{cfg.paths.clean_data_dir}{cfg.dataset.name}.csv")
+    train_data, test_data = train_test_split(real_data, test_size=0.2, stratify=real_data[cfg.dataset.target_column], random_state=42)
+    train_data.to_csv(os.path.join(cfg.paths.processed_data_dir, cfg.dataset.splits.train.path), index=False)
+    test_data.to_csv(os.path.join(cfg.paths.processed_data_dir, cfg.dataset.splits.test.path), index=False)
 
     datagen_method  = instantiate_datagen_method(name=cfg.datagen_method.name, params=cfg.datagen_method.params)
     _log.info(f"Generator method '{cfg.datagen_method.name}' instantiated.")
@@ -42,7 +48,7 @@ def run_training(cfg:Config) -> None:
     # Train model (if applicable)
     if hasattr(datagen_method, "fit"):
         _log.info(f"Training '{cfg.datagen_method.name}' model...")
-        datagen_method.fit(real_data)
+        datagen_method.fit(cfg, train_data)
         _log.info(f"'{cfg.datagen_method.name}' model trained.")
 
         # Create model save directory
@@ -57,7 +63,7 @@ def run_training(cfg:Config) -> None:
 
     # Generate synthetic data
     _log.info(f"Generating synthetic data using '{cfg.datagen_method.name}' method...")
-    synthetic_data = datagen_method.generate(cfg, real_data)
+    synthetic_data = datagen_method.generate(cfg, train_data)
     _log.info(f"'{cfg.datagen_method.name}' synthetic data generated.")
 
     return training_run_id

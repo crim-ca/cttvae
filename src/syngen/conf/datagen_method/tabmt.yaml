@@ -1,0 +1,10 @@
+name: tabmt
+
+model_filename: transformer.pkl
+
+# TODO: add time etc
+params:
+  epochs: 100
+  batch_size: 64
+  verbose: True
+  sampling_strategy: 'all' # possible values: 'minority', 'not majority', 'all' or '' (which means all 3)

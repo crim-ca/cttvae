@@ -1,10 +1,9 @@
 name: churn_modelling
 
 target_column: "Exited"
-
-preprocess:
-  num_columns: [ "CreditScore", "Age", "Balance", "EstimatedSalary"]
-  cat_columns: ['Geography', 'Gender']
+numerical_columns: ['CreditScore', 'Age', 'Tenure', 'Balance', 'NumOfProducts', 'EstimatedSalary']
+categorical_columns: ['Geography', 'Gender', 'HasCrCard', 'IsActiveMember']
+original_order: ['CreditScore', 'Geography', 'Gender', 'Age', 'Tenure', 'Balance', 'NumOfProducts', 'HasCrCard', 'IsActiveMember', 'EstimatedSalary', 'Exited']
 
 splits:
   train:
