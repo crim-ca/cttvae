@@ -191,7 +191,10 @@ def log_training_experiment(cfg:Config, datagen_method):
         model_dir = os.path.join(cfg.paths.datagen_methods_dir, f"{cfg.datagen_method.name}/{cfg.dataset.name}")
         os.makedirs(model_dir, exist_ok=True)
         model_path = os.path.join(model_dir, f"{cfg.datagen_method.name}.pkl")
-        datagen_method.model.save(model_path)
+        if hasattr(datagen_method.model, "save"):
+            datagen_method.model.save(model_path)
+        else:
+            datagen_method.save(model_path)
         log_artifact_with_info(model_path, f"'{cfg.datagen_method.name}'")
         # else:
         # mlflow.log_params({

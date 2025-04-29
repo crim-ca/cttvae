@@ -332,7 +332,7 @@ def plot_correlation_error(real_corr, synth_corr, cfg: Config):
     _log.info("Plotting correlation error heatmap...")
     error_matrix = np.abs(real_corr - synth_corr)
     plt.figure(figsize=(10, 8))
-    sns.heatmap(error_matrix, annot=False, cmap='Reds', cbar=True)
+    sns.heatmap(error_matrix, annot=False, cmap='Reds', cbar=True, vmin=0, vmax=1)
     plt.title(f'Absolute Correlation Difference - {cfg.datagen_method.name} ({cfg.dataset.name})')
     save_fig_path = f"{cfg.paths.results_dir}{cfg.datagen_method.name}/{cfg.dataset.name}/{cfg.datagen_method.params.sampling_strategy}"
     os.makedirs(os.path.dirname(save_fig_path), exist_ok=True)
