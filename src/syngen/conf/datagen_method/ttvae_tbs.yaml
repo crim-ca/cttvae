@@ -1,0 +1,10 @@
+name: ttvae_tbs
+
+model_filename: ttvae_tbs.pkl
+
+# TODO: add time etc
+params:
+  epochs: 10
+  batch_size: 64
+  verbose: True
+  sampling_strategy: 'minority' # possible values: 'minority', 'not majority', 'all' or '' (which means all 3)

@@ -505,12 +505,59 @@ def preprocess(cfg: Config, df: pd.DataFrame) -> pd.DataFrame:
     )
 
     X_processed = preprocessor.fit_transform(X)
+    print("X_processed shape:", X_processed.shape)
 
     # Convert the processed data back to a DataFrame
     feature_names = preprocessor.get_feature_names_out()
-    X_processed_df = pd.DataFrame(X_processed, columns=feature_names, index=df.index)
+    print("feature_names length:", len(feature_names))
+    # print("feature_names sample:", feature_names)
+    print("Final X_processed shape:", X_processed.shape)
+    print("Type of X_processed:", type(X_processed))
+    # assert X_processed.shape[1] == len(feature_names), "Feature count mismatch!"
+    # X_processed_df = pd.DataFrame(X_processed, columns=feature_names, index=df.index)
+    X_processed_df = pd.DataFrame(X_processed.toarray(), columns=feature_names, index=df.index)
     X_processed_df[cfg.dataset.target_column] = y  # Add the target column back
     
+    return X_processed_df
+
+
+def fit_and_save_preprocessor(cfg: Config, df: pd.DataFrame) -> ColumnTransformer:
+    df = df.dropna()
+    X = df.drop(columns=[cfg.dataset.target_column])
+
+    preprocessor = ColumnTransformer(
+        transformers=[
+            ('num', StandardScaler(), list(cfg.dataset.numerical_columns)),
+            ('cat', OneHotEncoder(handle_unknown='ignore'), list(cfg.dataset.categorical_columns))
+        ],
+        remainder='passthrough',
+    )
+
+    preprocessor.fit(X)
+
+    os.makedirs(os.path.dirname(cfg.paths.processed_data_dir), exist_ok=True)
+    joblib.dump(preprocessor, f"{cfg.paths.processed_data_dir}/preprocessor.pkl")
+    _log.info(f"Preprocessor saved to {cfg.paths.processed_data_dir}/preprocessor.pkl")
+
+    return preprocessor
+
+
+def transform_with_preprocessor(cfg: Config, df: pd.DataFrame) -> pd.DataFrame:
+    preprocessor = joblib.load(f"{cfg.paths.processed_data_dir}/preprocessor.pkl")
+    df = df.dropna()
+
+    X = df.drop(columns=[cfg.dataset.target_column])
+    y = df[cfg.dataset.target_column]
+
+    X_processed = preprocessor.transform(X)
+    feature_names = preprocessor.get_feature_names_out()
+
+    if hasattr(X_processed, 'toarray'):
+        # If the output is sparse, convert it to a dense array
+        X_processed = X_processed.toarray()
+    X_processed_df = pd.DataFrame(X_processed, columns=feature_names, index=df.index)
+    X_processed_df[cfg.dataset.target_column] = y
+
     return X_processed_df
 
 
@@ -525,9 +572,14 @@ def run_evaluation(cfg: Config, training_run_id = None):
     # print(synthetic_data.columns)
     # print(test_data.columns)
 
-    real_data = preprocess(cfg, real_data)
-    synthetic_data = preprocess(cfg, synthetic_data)
-    test_data = preprocess(cfg, test_data)
+    fit_and_save_preprocessor(cfg, real_data)
+
+    real_data = transform_with_preprocessor(cfg, real_data)
+    synthetic_data = transform_with_preprocessor(cfg, synthetic_data)
+    test_data = transform_with_preprocessor(cfg, test_data)
+    # real_data = preprocess(cfg, real_data)
+    # synthetic_data = preprocess(cfg, synthetic_data)
+    # test_data = preprocess(cfg, test_data)
     # print(real_data.columns)
     # print(synthetic_data.columns)
     # print(test_data.columns)

@@ -25,12 +25,12 @@ def instantiate_datagen_method(name, params):
         return CopulaGANGenerator(**params)
     elif name == "tabmt":
         return TabMTGenerator(**params)
-    elif name == "decoder":
-        return DecoderTransformerGenerator(**params)
     elif name == "ttvae":
         return TTVAEGenerator(**params)
     elif name == "ttvae_csag":
         return TTVAECSAGGenerator(**params)
+    elif name == "ttvae_tbs":
+        return TTVAETBSGenerator(**params)
     else:
         raise ValueError(f"Unknown generator method: {name}")
 

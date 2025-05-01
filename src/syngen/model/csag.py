@@ -1,7 +1,5 @@
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
-
 
 class CSAG(nn.Module):
     """
@@ -9,12 +7,6 @@ class CSAG(nn.Module):
     Amplifies representations of minority-class instances using instance-dependent gating.
     """
     def __init__(self, input_dim: int, hidden_dim: int = None, clamp_max: float = 1.0):
-        """
-        Args:
-            input_dim (int): Dimensionality of the token embeddings.
-            hidden_dim (int, optional): Dim for intermediate gate MLP. Defaults to input_dim.
-            clamp_max (float): Max amplification factor (s ∈ [0, clamp_max]).
-        """
         super(CSAG, self).__init__()
         hidden_dim = hidden_dim or input_dim
         self.gate_mlp = nn.Sequential(
@@ -25,33 +17,35 @@ class CSAG(nn.Module):
         )
         self.clamp_max = clamp_max
 
-    def forward(self, x: torch.Tensor, is_minority: torch.Tensor) -> torch.Tensor:
+        self.is_minority = None
+        self.is_sampling = False
+
+    def set_sampling(self, sampling: bool):
+        self.is_sampling = sampling
+
+    def set_minority_mask(self, is_minority: torch.Tensor):
+        self.is_minority = is_minority
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
         """
         Args:
-            x: Tensor of shape (B, T, D) - input token embeddings
-            is_minority: Tensor of shape (B,) with 0 or 1 indicating minority class
-        Returns:
-            Amplified tensor of shape (B, T, D)
+            x: Tensor of shape (B, D)
         """
-        B, T, D = x.size()
+        if self.is_sampling:
+            return x
+        
+        if self.is_minority is None:
+            raise ValueError("Minority mask not set in CSAG before forward pass.")
 
-        # Pool token-level embeddings to get instance summary (mean pooling)
-        pooled = x.mean(dim=1)  # (B, D)
+        B, D = x.size()  # Only (B, D)
 
-        # Compute gate values (B, 1)
-        s = self.gate_mlp(pooled)  # (B, 1)
-        s = s.squeeze(-1)          # (B,)
-
-        # Optionally clamp to avoid exploding activations
+        pooled = x  # No pooling for now
+        s = self.gate_mlp(pooled).squeeze(-1)  # (B,)
         s = torch.clamp(s, min=0.0, max=self.clamp_max)
 
-        # Compute alpha = s * is_minority (element-wise)
-        alpha = s * is_minority.float()  # (B,)
+        alpha = s * self.is_minority.float()  # (B,)
+        alpha = alpha.view(B, 1)  # (B, 1)
 
-        # Reshape to apply across time and feature dim
-        alpha = alpha.view(B, 1, 1)  # (B, 1, 1)
-
-        # Apply amplification
         x_amplified = x * (1 + alpha)
 
         return x_amplified

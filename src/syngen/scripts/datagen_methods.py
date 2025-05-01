@@ -17,13 +17,10 @@ from sdv.single_table import CTGANSynthesizer, TVAESynthesizer, CopulaGANSynthes
 from sdv.sampling import Condition
 from sdv.metadata import SingleTableMetadata
 from sklearn.neighbors import NearestNeighbors
-from src.syngen.model.transformer import ConditionalTransformer
-from src.syngen.model.tabular_transformer import ConditionalTabTransformer
 from src.syngen.model.tabmt import *
-from src.syngen.model.decoder_transformer import *
-from src.syngen.model.decoder_transformer_le import *
 from src.syngen.model.ttvae import TTVAE
 from src.syngen.model.ttvae_csag import TTVAECSAG
+from src.syngen.model.ttvae_tbs import TTVAETBS
 from sklearn.preprocessing import LabelEncoder, OneHotEncoder
 from sklearn.cluster import KMeans
 from torch.utils.data import DataLoader, TensorDataset
@@ -862,128 +859,6 @@ class TabMTGenerator:
         return synthetic_data
 
 
-class DecoderTransformerGenerator:
-    def __init__(self, epochs, batch_size, sampling_strategy, verbose=True):
-        self.epochs = epochs
-        self.batch_size = batch_size
-        self.sampling_strategy = sampling_strategy
-        self.verbose = verbose
-        self.model = None
-        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self.field_dims = None
-        self.tab_columns = None
-        self.label_encoders = None
-        self.quantized_values = None
-
-    def preprocess(self, cfg, df):
-        train_data, test_data = split_dataset(df, cfg, test_size=cfg.dataset.splits.test.size, random_state=cfg.dataset.splits.train.shuffle_seed)
-
-        train_data.to_csv(cfg.paths.processed_data_dir + cfg.dataset.splits.train.path, index=False)
-        test_data.to_csv(cfg.paths.processed_data_dir + cfg.dataset.splits.test.path, index=False)
-
-        categorical_cols = cfg.dataset.categorical_columns
-        numerical_cols = cfg.dataset.numerical_columns
-        target_col = cfg.dataset.target_column
-
-        self.label_encoders = {}
-        for col in categorical_cols + numerical_cols + [target_col]:
-            le = LabelEncoder()
-            train_data[col] = le.fit_transform(train_data[col])
-            self.label_encoders[col] = le
-
-        self.tab_columns = categorical_cols + numerical_cols + [target_col]
-        df_tab = train_data[self.tab_columns]
-        self.field_dims = [df_tab[col].nunique() + 1 for col in df_tab.columns]
-        cond = train_data[target_col].values
-
-        return torch.tensor(df_tab.values, dtype=torch.long), torch.tensor(cond, dtype=torch.long)
-
-    def fit(self, cfg, df):
-        df_tensor, cond_tensor = self.preprocess(cfg, df)
-        self.model = ConditionalDecoderTransformerLE(field_dims=self.field_dims).to(self.device)
-
-        optimizer = torch.optim.Adam(self.model.parameters(), lr=5e-4)
-        scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda e: min((e + 1) / 10, 1.0))
-
-        minority_class = cond_tensor.bincount().argmin().item()
-
-        for epoch in range(self.epochs):
-            total_loss = 0
-            for _ in range(len(df_tensor) // self.batch_size):
-                indices = torch.randint(0, len(df_tensor), (self.batch_size,))
-                if self.sampling_strategy == "minority":
-                    indices = torch.nonzero(cond_tensor == minority_class, as_tuple=True)[0]
-                    indices = indices[torch.randint(0, len(indices), (self.batch_size,))]
-
-                batch = df_tensor[indices].to(self.device)
-                cond = cond_tensor[indices].to(self.device)
-                loss = training_step(self.model, batch, cond)
-                optimizer.zero_grad()
-                loss.backward()
-                optimizer.step()
-                scheduler.step()
-                total_loss += loss.item() * batch.size(0)
-            self.model.training_history.append(total_loss / len(df_tensor))
-
-            avg_loss = total_loss / len(df_tensor)
-            print(f"Epoch {epoch+1} | Loss: {avg_loss:.4f}")
-
-    def _decode_samples(self, samples, cfg, df):
-        samples = samples.cpu().numpy()
-        decoded = []
-        for i, col in enumerate(self.tab_columns):
-            le = self.label_encoders[col]
-            safe_values = np.clip(samples[:, i], 0, len(le.classes_) - 1)
-            val = le.inverse_transform(safe_values)
-            decoded.append(val)
-
-        decoded_df = pd.DataFrame(np.array(decoded).T, columns=self.tab_columns)
-        decoded_df = decoded_df[cfg.dataset.original_order]
-
-        int_cols = [col for col in cfg.dataset.numerical_columns + cfg.dataset.categorical_columns if df[col].dtype in ['int64', 'int32', 'int']]
-        decoded_df[int_cols] = decoded_df[int_cols].astype(int)
-
-        float_cols = [col for col in cfg.dataset.numerical_columns if df[col].dtype in ['float64', 'float32']]
-        decoded_df[float_cols] = decoded_df[float_cols].apply(pd.to_numeric, errors='coerce').round(2)
-
-        return decoded_df
-
-    def generate_minority(self, cfg, df, n_to_generate=None):
-        class_counts = df[cfg.dataset.target_column].value_counts()
-        min_class = class_counts.idxmin()
-        max_count = class_counts.max()
-        n_to_generate = max_count - class_counts[min_class] if n_to_generate is None else n_to_generate
-
-        cond = torch.full((n_to_generate,), min_class, dtype=torch.long)
-        samples = generate_samples_in_chunks(self.model, total=n_to_generate, batch_size=500, cond=cond.to(self.device))
-        decoded_df = self._decode_samples(samples, cfg, df)
-        return pd.concat([df, decoded_df], axis=0).reset_index(drop=True)
-
-    def generate_all(self, cfg, df, n_to_generate=None):
-        n_to_generate = len(df) if n_to_generate is None else n_to_generate
-        samples = generate_samples_in_chunks(self.model, total=n_to_generate, batch_size=500, cond=None)
-        decoded_df = self._decode_samples(samples, cfg, df)
-        return decoded_df
-
-    def generate(self, cfg, df, n_to_generate=None):
-        if self.sampling_strategy == '':
-            for strat in ['all', 'minority']:
-                synthetic_data = getattr(self, f"generate_{strat}")(cfg, df)
-                save_synthetic_data(cfg, df, synthetic_data)
-            return None
-
-        if self.sampling_strategy == "minority":
-            synthetic_data = self.generate_minority(cfg, df, n_to_generate)
-        elif self.sampling_strategy == "all":
-            synthetic_data = self.generate_all(cfg, df, n_to_generate)
-        else:
-            raise ValueError(f"Unknown sampling strategy: {self.sampling_strategy}")
-
-        save_synthetic_data(cfg, df, synthetic_data)
-        return synthetic_data
-
-
-
 class TTVAEGenerator:
     def __init__(self, epochs, batch_size, sampling_strategy, verbose=True):
         self.epochs = epochs
@@ -995,10 +870,9 @@ class TTVAEGenerator:
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     def fit(self, cfg: Config, df: pd.DataFrame):
-        from src.syngen.model.ttvae import TTVAE  # Lazy import
-
         target_col = cfg.dataset.target_column
         categorical_cols = cfg.dataset.categorical_columns
+        print(f"Categorical columns: {categorical_cols}")
         discrete_cols = list(categorical_cols) + [target_col]
 
         save_dir = os.path.join(cfg.paths.datagen_methods_dir, cfg.datagen_method.name, cfg.datagen_method.params.sampling_strategy)
@@ -1012,6 +886,9 @@ class TTVAEGenerator:
         )
         
         # Important: give it the correct save_dir according to sampling_strategy
+        print(f"Saving model to {save_dir}")
+        _log.info(f"Saving model to {save_dir}")
+        _log.info(f"Fitting TTVAE model...")
         model.fit(df, discrete_columns=discrete_cols, save_path=save_dir)
 
         self.model = model
@@ -1190,6 +1067,110 @@ class TTVAECSAGGenerator:
             synthetic_data = self.generate_minority(cfg, df, n_to_generate)
         else:
             raise ValueError(f"TTVAE currently only supports 'all' sampling strategy, not '{self.sampling_strategy}'.")
+
+        save_synthetic_data(cfg, df, synthetic_data)
+        return synthetic_data
+
+
+# Updated: datagen_methods.py with TBS integration
+
+class TTVAETBSGenerator:
+    def __init__(self, epochs, batch_size, sampling_strategy, verbose=True):
+        self.epochs = epochs
+        self.batch_size = batch_size
+        self.sampling_strategy = sampling_strategy
+        self.verbose = verbose
+        self.model = None
+        self.training_history = []
+        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+    def fit(self, cfg: Config, df: pd.DataFrame):
+        target_col = cfg.dataset.target_column
+        categorical_cols = cfg.dataset.categorical_columns
+        print(f"Categorical columns: {categorical_cols}")
+        discrete_cols = list(categorical_cols) + [target_col]
+
+        save_dir = os.path.join(cfg.paths.datagen_methods_dir, cfg.datagen_method.name, cfg.datagen_method.params.sampling_strategy)
+        os.makedirs(save_dir, exist_ok=True)
+
+        model = TTVAETBS(
+            epochs=self.epochs,
+            batch_size=self.batch_size,
+            device=self.device,
+            verbose=self.verbose
+        )
+
+        print(f"Saving model to {save_dir}")
+        _log.info(f"Saving model to {save_dir}")
+        _log.info(f"Fitting TTVAE model...")
+        model.fit(df, discrete_columns=discrete_cols, save_path=save_dir)
+
+        self.model = model
+        self.training_history.append({"final_loss": None})
+
+    def _load_model(self, cfg):
+        model_path = os.path.join(
+            cfg.paths.datagen_methods_dir,
+            cfg.datagen_method.name,
+            cfg.datagen_method.params.sampling_strategy,
+            "model.pt"
+        )
+        self.model = torch.load(model_path, map_location=self.device)
+
+    def generate_all(self, cfg: Config, df: pd.DataFrame, n_to_generate=None):
+        if self.model is None:
+            self._load_model(cfg)
+
+        try:
+            if n_to_generate is None:
+                n_to_generate = len(df)
+            _log.info(f"Generating {n_to_generate} synthetic samples using TTVAE...")
+            generated_data = self.model.sample(n_samples=n_to_generate)
+            return pd.DataFrame(generated_data)
+        except Exception as e:
+            _log.warning(f"Generation failed: {e}")
+            return None
+
+    def generate_minority(self, cfg: Config, df: pd.DataFrame, n_to_generate=None):
+        if self.model is None:
+            self._load_model(cfg)
+
+        target_col = cfg.dataset.target_column
+        class_counts = df[target_col].value_counts()
+        minority_class = class_counts.idxmin()
+        max_count = class_counts.max()
+
+        if n_to_generate is None:
+            n_to_generate = max_count - class_counts[minority_class]
+
+        if n_to_generate <= 0:
+            _log.warning("No need to generate minority samples — already balanced.")
+            return df.copy()
+
+        _log.info(f"Generating {n_to_generate} minority class ({minority_class}) samples using TTVAE...")
+
+        synthetic_samples = self.model.sample(n_samples=n_to_generate)
+        synthetic_df = pd.DataFrame(synthetic_samples)
+        print(synthetic_df.columns)
+
+        minority_samples = synthetic_df[synthetic_df[target_col] == minority_class]
+
+        if len(minority_samples) > n_to_generate:
+            minority_samples = minority_samples.sample(n=n_to_generate, random_state=42)
+        elif len(minority_samples) < n_to_generate:
+            _log.warning(f"Generated only {len(minority_samples)} minority samples instead of {n_to_generate}")
+
+        augmented_df = pd.concat([df, minority_samples], axis=0).reset_index(drop=True)
+
+        return augmented_df
+
+    def generate(self, cfg: Config, df: pd.DataFrame, n_to_generate=None):
+        if self.sampling_strategy == 'all':
+            synthetic_data = self.generate_all(cfg, df, n_to_generate)
+        elif self.sampling_strategy == 'minority':
+            synthetic_data = self.generate_minority(cfg, df, n_to_generate)
+        else:
+            raise ValueError(f"TTVAE currently only supports 'all' and 'minority' sampling strategies, not '{self.sampling_strategy}'.")
 
         save_synthetic_data(cfg, df, synthetic_data)
         return synthetic_data

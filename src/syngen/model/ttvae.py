@@ -105,7 +105,6 @@ class TTVAE():
     def fit(self, train_data, discrete_columns=(),save_path=''):
         self.transformer = DataTransformer()
         self.transformer.fit(train_data, discrete_columns)
-
         self.train_data = self.transformer.transform(train_data).astype('float32')
         dataset = TensorDataset(torch.from_numpy(self.train_data).to(self._device))
         loader = DataLoader(dataset, batch_size=self.batch_size, shuffle=True, drop_last=False)
