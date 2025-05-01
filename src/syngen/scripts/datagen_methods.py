@@ -17,10 +17,10 @@ from sdv.single_table import CTGANSynthesizer, TVAESynthesizer, CopulaGANSynthes
 from sdv.sampling import Condition
 from sdv.metadata import SingleTableMetadata
 from sklearn.neighbors import NearestNeighbors
-from src.syngen.model.tabmt import *
-from src.syngen.model.ttvae import TTVAE
-from src.syngen.model.ttvae_csag import TTVAECSAG
-from src.syngen.model.ttvae_tbs import TTVAETBS
+from src.syngen.ttvae.tabmt import *
+from src.syngen.ttvae.ttvae import TTVAE
+from src.syngen.ttvae.ttvae_csag import TTVAECSAG
+from src.syngen.ttvae.ttvae_tbs import TTVAETBS
 from sklearn.preprocessing import LabelEncoder, OneHotEncoder
 from sklearn.cluster import KMeans
 from torch.utils.data import DataLoader, TensorDataset
@@ -978,8 +978,6 @@ class TTVAECSAGGenerator:
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     def fit(self, cfg: Config, df: pd.DataFrame):
-        from src.syngen.model.ttvae import TTVAE  # Lazy import
-
         target_col = cfg.dataset.target_column
         categorical_cols = cfg.dataset.categorical_columns
         discrete_cols = list(categorical_cols) + [target_col]

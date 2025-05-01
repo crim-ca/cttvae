@@ -7,8 +7,6 @@ import os
 import joblib
 import hydra
 import pickle
-from src.syngen.model.transformer import ConditionalTransformer
-# from src.syngen.scripts.datagen_methods import TransformerGenerator
 from omegaconf import DictConfig as Config
 from scipy.stats import ks_2samp, gaussian_kde, wasserstein_distance, entropy
 from scipy.spatial.distance import cdist, jensenshannon

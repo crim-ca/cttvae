@@ -16,7 +16,7 @@ import torch.nn.functional as F
 from torch.optim.lr_scheduler import ReduceLROnPlateau
 
 from torch.autograd import Variable
-from src.syngen.model.util import DataTransformer, reparameterize, _loss_function_MMD,z_gen
+from src.syngen.ttvae.util import DataTransformer, reparameterize, _loss_function_MMD,z_gen
 # from ttvae.base import BaseSynthesizer, random_state
 
 
