@@ -2,7 +2,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import numpy as np
-from src.syngen.model.csag import CSAG
+from src.syngen.ttvae.csag import CSAG
 
 
 class OrderedEmbedding(nn.Module):

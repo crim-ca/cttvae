@@ -14,7 +14,7 @@ import warnings
 import json
 
 from tqdm import tqdm
-from src.syngen.model.ttvae import TTVAE
+from src.syngen.ttvae.ttvae import TTVAE
 
 
 warnings.filterwarnings('ignore')
