@@ -16,7 +16,7 @@ import torch.nn.functional as F
 from torch.optim.lr_scheduler import ReduceLROnPlateau
 
 from torch.autograd import Variable
-from src.syngen.ttvae.util import DataTransformer, reparameterize, _loss_function_MMD,z_gen
+from src.syngen.ttvae.util import DataTransformer, reparameterize, _loss_function_MMD,z_gen # src.syngen.ttvae.
 # from ttvae.base import BaseSynthesizer, random_state
 
 
@@ -157,7 +157,7 @@ class TTVAE():
             if curr_loss < best_loss:
               best_loss = loss.item()
               patience = 0
-              torch.save(self, save_path+'/model.pt')
+              # torch.save(self, save_path+'/model.pt')
             else:
                 patience += 1
                 if patience == 500:

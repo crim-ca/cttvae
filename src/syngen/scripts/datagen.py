@@ -31,6 +31,8 @@ def instantiate_datagen_method(name, params):
         return TTVAECSAGGenerator(**params)
     elif name == "ttvae_tbs":
         return TTVAETBSGenerator(**params)
+    elif name == "cttvae":
+        return CTTVAEGenerator(**params)
     else:
         raise ValueError(f"Unknown generator method: {name}")
 

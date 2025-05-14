@@ -21,6 +21,7 @@ from src.syngen.ttvae.tabmt import *
 from src.syngen.ttvae.ttvae import TTVAE
 from src.syngen.ttvae.ttvae_csag import TTVAECSAG
 from src.syngen.ttvae.ttvae_tbs import TTVAETBS
+from src.syngen.cttvae.cttvae import CTTVAE
 from sklearn.preprocessing import LabelEncoder, OneHotEncoder
 from sklearn.cluster import KMeans
 from torch.utils.data import DataLoader, TensorDataset
@@ -966,7 +967,6 @@ class TTVAEGenerator:
         return synthetic_data
     
 
-
 class TTVAECSAGGenerator:
     def __init__(self, epochs, batch_size, sampling_strategy, verbose=True):
         self.epochs = epochs
@@ -1070,8 +1070,6 @@ class TTVAECSAGGenerator:
         return synthetic_data
 
 
-# Updated: datagen_methods.py with TBS integration
-
 class TTVAETBSGenerator:
     def __init__(self, epochs, batch_size, sampling_strategy, verbose=True):
         self.epochs = epochs
@@ -1169,6 +1167,110 @@ class TTVAETBSGenerator:
             synthetic_data = self.generate_minority(cfg, df, n_to_generate)
         else:
             raise ValueError(f"TTVAE currently only supports 'all' and 'minority' sampling strategies, not '{self.sampling_strategy}'.")
+
+        save_synthetic_data(cfg, df, synthetic_data)
+        return synthetic_data
+
+
+class CTTVAEGenerator:
+    def __init__(self, epochs, batch_size, sampling_strategy, verbose=True):
+        self.epochs = epochs
+        self.batch_size = batch_size
+        self.sampling_strategy = sampling_strategy
+        self.verbose = verbose
+        self.model = None
+        self.training_history = []
+        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+    def fit(self, cfg: Config, df: pd.DataFrame):
+        target_col = cfg.dataset.target_column
+        categorical_cols = cfg.dataset.categorical_columns
+        print(f"Categorical columns: {categorical_cols}")
+        discrete_cols = list(categorical_cols) + [target_col]
+
+        save_dir = os.path.join(cfg.paths.datagen_methods_dir, cfg.datagen_method.name, cfg.datagen_method.params.sampling_strategy)
+        os.makedirs(save_dir, exist_ok=True)
+
+        model = CTTVAE(
+            epochs=self.epochs,
+            batch_size=self.batch_size,
+            device=self.device,
+            verbose=self.verbose
+        )
+
+        print(f"Saving model to {save_dir}")
+        _log.info(f"Saving model to {save_dir}")
+        _log.info(f"Fitting CTTVAE model...")
+        model.fit(df, discrete_columns=discrete_cols, cond_strategy='specific_column', condition_column='Exited', save_path=save_dir)
+
+        self.model = model
+        self.training_history.append({"final_loss": None})
+
+    def _load_model(self, cfg):
+        model_path = os.path.join(
+            cfg.paths.datagen_methods_dir,
+            cfg.datagen_method.name,
+            cfg.datagen_method.params.sampling_strategy,
+            "model.pt"
+        )
+        self.model = torch.load(model_path, map_location=self.device)
+
+    def generate_all(self, cfg: Config, df: pd.DataFrame, n_to_generate=None):
+        if self.model is None:
+            self._load_model(cfg)
+
+        try:
+            if n_to_generate is None:
+                n_to_generate = len(df)
+            _log.info(f"Generating {n_to_generate} synthetic samples using CTTVAE...")
+            generated_data = self.model.sample(n_samples=n_to_generate, condition_column="Exited")
+            return pd.DataFrame(generated_data)
+        except Exception as e:
+            _log.warning(f"Generation failed: {e}")
+            return None
+
+    def generate_minority(self, cfg: Config, df: pd.DataFrame, n_to_generate=None):
+        if self.model is None:
+            self._load_model(cfg)
+
+        target_col = cfg.dataset.target_column
+        class_counts = df[target_col].value_counts()
+        minority_class = class_counts.idxmin()
+        max_count = class_counts.max()
+
+        if n_to_generate is None:
+            n_to_generate = max_count - class_counts[minority_class]
+
+        if n_to_generate <= 0:
+            _log.warning("No need to generate minority samples — already balanced.")
+            return df.copy()
+
+        _log.info(f"Generating {n_to_generate} minority class ({minority_class}) samples using CTTVAE...")
+        print(minority_class)
+        synthetic_samples = self.model.sample(
+            n_samples=n_to_generate,
+            condition_column=target_col,
+            condition_value=minority_class
+        )
+        print(pd.DataFrame(synthetic_samples)[target_col].value_counts(normalize=True))
+        minority_samples = pd.DataFrame(synthetic_samples)
+
+        # if len(minority_samples) > n_to_generate:
+        #     minority_samples = minority_samples.sample(n=n_to_generate, random_state=42)
+        # elif len(minority_samples) < n_to_generate:
+        #     _log.warning(f"Generated only {len(minority_samples)} minority samples instead of {n_to_generate}")
+
+        augmented_df = pd.concat([df, minority_samples], axis=0).reset_index(drop=True)
+
+        return augmented_df
+
+    def generate(self, cfg: Config, df: pd.DataFrame, n_to_generate=None):
+        if self.sampling_strategy == 'all':
+            synthetic_data = self.generate_all(cfg, df, n_to_generate)
+        elif self.sampling_strategy == 'minority':
+            synthetic_data = self.generate_minority(cfg, df, n_to_generate)
+        else:
+            raise ValueError(f"CTTVAE currently only supports 'all' and 'minority' sampling strategies, not '{self.sampling_strategy}'.")
 
         save_synthetic_data(cfg, df, synthetic_data)
         return synthetic_data
