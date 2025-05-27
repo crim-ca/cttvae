@@ -1,4 +1,5 @@
 import torch
+from torch.nn import TripletMarginLoss
 from torch.nn.functional import cross_entropy
 
 from sklearn.neighbors import NearestNeighbors
@@ -381,3 +382,61 @@ def z_gen(embeddings,n_to_sample,metric='minkowski',interpolation_method='SMOTE'
       embeddings_samples = reparameterize(mean, std)
 
     return embeddings_samples
+
+
+def triplet_loss_margin(mean, batch_labels, margin):
+    triplet_loss_fn = TripletMarginLoss(margin=margin, p=2)
+    anchors, positives, negatives = [], [], []
+    valid_triplets = 0
+
+    with torch.no_grad():
+        dists = torch.cdist(mean, mean, p=2)
+
+    for i in range(len(batch_labels)):
+        # get anchor embedding and its label
+        label_i = batch_labels[i].item()
+        # we use mean because it is the central representation of the input in the latent space
+        anchor = mean[i]
+
+        # get indices of same-class points and different-class points
+        pos_idx = (batch_labels == label_i).nonzero(as_tuple=True)[0]
+        neg_idx = (batch_labels != label_i).nonzero(as_tuple=True)[0]
+
+        pos_sample = pos_idx[pos_idx != i]  # exclude self
+        if len(pos_sample) == 0 or len(neg_idx) == 0:
+            continue
+
+        # Get distances to anchor
+        dist_to_anchor_pos = dists[i][pos_sample]
+        min_pos_dist = dist_to_anchor_pos.min()
+        dist_to_anchor_neg = dists[i][neg_idx]
+
+        # Pick semi-hard negatives: d(an) > d(ap) but d(an) < d(ap) + margin
+        semi_hard_mask = (dist_to_anchor_neg > min_pos_dist) & (dist_to_anchor_neg < min_pos_dist + margin)
+        semi_hard_points = neg_idx[semi_hard_mask]
+
+        # Select furthest (hardest) positive to maximize loss
+        pos_j = pos_sample[torch.argmax(dist_to_anchor_pos)]
+        positive = mean[pos_j]
+
+        # Select semi-hard negative if exists, else fallback to closest (hardest) negative
+        if len(semi_hard_points) > 0:
+            neg_j = semi_hard_points[torch.randint(len(semi_hard_points), (1,)).item()]
+            negative = mean[neg_j]
+        else:
+            neg_j = neg_idx[torch.argmin(dist_to_anchor_neg)]
+            negative = mean[neg_j]
+
+        anchors.append(anchor)
+        positives.append(positive)
+        negatives.append(negative)
+        valid_triplets += 1
+
+    if valid_triplets > 0:
+        return triplet_loss_fn(
+            torch.stack(anchors),
+            torch.stack(positives),
+            torch.stack(negatives)
+        )
+    else:
+        return torch.tensor(0.0, device=mean.device)

@@ -1,7 +1,7 @@
 defaults:
   - _self_
   - dataset: churn_modelling
-  - datagen_method: cttvae
+  - datagen_method: ttvae
   # experiment configs allow for version control of specific hyperparameters
   # e.g. best hyperparameters for given model and datamodule
   # - experiment: oversampling
@@ -30,4 +30,7 @@ sampling:
   target_distribution: balanced # or original 
 
 seed: 42
+
+optimize: False
+n_trials: 20
     

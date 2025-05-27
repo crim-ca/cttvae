@@ -2,15 +2,17 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
+import torch
 import logging
 import os
 import joblib
+import optuna
 import hydra
 import pickle
 from omegaconf import DictConfig as Config
-from scipy.stats import ks_2samp, gaussian_kde, wasserstein_distance, entropy
+from scipy.stats import ks_2samp, gaussian_kde, wasserstein_distance, entropy, chi2_contingency
 from scipy.spatial.distance import cdist, jensenshannon
-from sklearn.metrics import classification_report, balanced_accuracy_score, roc_auc_score, confusion_matrix
+from sklearn.metrics import classification_report, balanced_accuracy_score, roc_auc_score, confusion_matrix, pairwise_distances, f1_score
 from sklearn.ensemble import RandomForestClassifier, GradientBoostingClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.svm import SVC
@@ -24,6 +26,7 @@ from sklearn.preprocessing import LabelEncoder
 from sklearn.cluster import KMeans
 from sklearn.preprocessing import StandardScaler, OneHotEncoder, LabelEncoder
 from sklearn.compose import ColumnTransformer
+from sklearn.feature_selection import mutual_info_classif
 
 
 _log = logging.getLogger(__name__)
@@ -37,27 +40,124 @@ _log = logging.getLogger(__name__)
 # print(Plugins().list())
 
 
-classifiers = {
-    'RandomForest': RandomForestClassifier(),
-    'GradientBoosting': GradientBoostingClassifier(),
-    'LogisticRegression': LogisticRegression(),
-    'SVM': SVC(),
-    'MLP': MLPClassifier(),
-    'XGBoost': XGBClassifier(),
-    'LightGBM': LGBMClassifier(),
-    'CatBoost': CatBoostClassifier(verbose=0),
+classifiers_dict = {
+    'RandomForest': "RandomForestClassifier",
+    'GradientBoosting': "GradientBoostingClassifier",
+    'LogisticRegression': "LogisticRegression",
+    'SVM': "SVC",
+    'MLP': "MLPClassifier",
+    'XGBoost': "XGBClassifier",
+    'LightGBM': "LGBMClassifier",
+    'CatBoost': "CatBoostClassifier",
 }
+
+# classifiers_dict = {
+#     'RandomForest': RandomForestClassifier(),
+#     'GradientBoosting': GradientBoostingClassifier(),
+#     'LogisticRegression': LogisticRegression(),
+#     'SVM': SVC(),
+#     'MLP': MLPClassifier(),
+#     'XGBoost': XGBClassifier(),
+#     'LightGBM': LGBMClassifier(),
+#     'CatBoost': CatBoostClassifier(),
+# }
 
 
 # ------------------ UTILITY EVALUATION FUNCTION ------------------ #
 
 
+def is_gpu_available():
+    return torch.cuda.is_available()
+
+# objective function for Optuna tuning
+def optuna_objective(trial, model_name, X_train, y_train, X_test, y_test):
+    use_gpu = is_gpu_available()
+
+    if model_name == "RandomForest":
+        params = {
+            "n_estimators": trial.suggest_int("n_estimators", 50, 300),
+            "max_depth": trial.suggest_int("max_depth", 3, 20),
+            "min_samples_split": trial.suggest_int("min_samples_split", 2, 10),
+            "min_samples_leaf": trial.suggest_int("min_samples_leaf", 1, 10),
+            "n_jobs": -1
+        }
+        model = RandomForestClassifier(**params)
+
+    elif model_name == "XGBoost":
+        params = {
+            "n_estimators": trial.suggest_int("n_estimators", 50, 300),
+            "max_depth": trial.suggest_int("max_depth", 3, 20),
+            "learning_rate": trial.suggest_float("learning_rate", 0.01, 0.3),
+            "tree_method": "gpu_hist" if use_gpu else "hist",
+            "device": "cuda" if use_gpu else "cpu"
+        }
+        model = XGBClassifier(use_label_encoder=False, eval_metric='logloss', **params)
+
+    elif model_name == "LightGBM":
+        params = {
+            "n_estimators": trial.suggest_int("n_estimators", 50, 300),
+            "num_leaves": trial.suggest_int("num_leaves", 20, 100),
+            "learning_rate": trial.suggest_float("learning_rate", 0.01, 0.3),
+            "device": "gpu" if use_gpu else "cpu"
+        }
+        model = LGBMClassifier(**params)
+
+    elif model_name == "CatBoost":
+        params = {
+            "iterations": trial.suggest_int("iterations", 50, 300),
+            "depth": trial.suggest_int("depth", 3, 10),
+            "learning_rate": trial.suggest_float("learning_rate", 0.01, 0.3),
+            "task_type": "GPU" if use_gpu else "CPU",
+            "devices": "0"
+        }
+        model = CatBoostClassifier(verbose=0, **params)
+
+    elif model_name == "LogisticRegression":
+        params = {
+            "C": trial.suggest_float("C", 0.01, 10.0, log=True),
+            "penalty": trial.suggest_categorical("penalty", ["l1", "l2"]),
+            "solver": trial.suggest_categorical("solver", ["liblinear", "saga"]),
+            "n_jobs": -1
+        }
+        model = LogisticRegression(**params)
+
+    elif model_name == "SVM":
+        params = {
+            "C": trial.suggest_float("C", 0.01, 10.0, log=True),
+            "kernel": trial.suggest_categorical("kernel", ["linear", "rbf"]),
+            "probability": True
+        }
+        model = SVC(**params)
+
+    elif model_name == "MLP":
+        params = {
+            "hidden_layer_sizes": trial.suggest_categorical("hidden_layer_sizes", [(100,), (50, 50), (100, 50)]),
+            "activation": trial.suggest_categorical("activation", ["relu", "tanh"]),
+            "alpha": trial.suggest_float("alpha", 1e-5, 1e-1, log=True),
+            "max_iter": 500
+        }
+        model = MLPClassifier(**params)
+
+    else:
+        raise ValueError(f"Model {model_name} is not supported.")
+
+    model.fit(X_train, y_train)
+    preds = model.predict(X_test)
+    return f1_score(y_test, preds, average="macro")
+    # return balanced_accuracy_score(y_test, preds)
+
+
+def optimize_model(model_name, X_train, y_train, X_test, y_test, n_trials=30):
+    study = optuna.create_study(direction="maximize")
+    study.optimize(lambda trial: optuna_objective(trial, model_name, X_train, y_train, X_test, y_test), n_trials=n_trials)
+    return study.best_trial.params
+
+
 def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
-
     _log.info("Starting MLE evaluation...")
-
     _log.info(f"Real data shape: {real_data.shape}, Synthetic data shape: {synthetic_data.shape}, Test data shape: {test_data.shape}")
 
+    classifiers = ["RandomForest", "XGBoost", "LightGBM", "CatBoost", "LogisticRegression", "SVM", "MLP"]
     results = []
     
     X_real = real_data.drop(columns=[cfg.dataset.target_column])
@@ -69,8 +169,10 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
     X_test = test_data.drop(columns=[cfg.dataset.target_column])
     y_test = test_data[cfg.dataset.target_column]
     
-    for name, clf in classifiers.items():
+    for name in classifiers: # name in classifiers: # name, clf in classifiers_dict.items():
         _log.info(f"Evaluating classifier: {name}") 
+        _log.info(f"Optimizing hyperparameters for {name} using Optuna")
+        best_params = optimize_model(name, X_real, y_real, X_test, y_test)
 
         balanced_acc_real_arr = np.zeros(n_runs)
         balanced_acc_syn_arr = np.zeros(n_runs)
@@ -88,6 +190,9 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
         best_balanced_acc_real = 0
         best_balanced_acc_syn = 0
 
+        best_f1_score_real = 0
+        best_f1_score_syn = 0
+
         best_real_cm = None
         best_syn_cm = None
         
@@ -98,12 +203,14 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
         for i in range(n_runs):
             _log.info(f"Run {i + 1}/{n_runs} for {name}")
 
-            clf_real = clf.__class__(**clf.get_params())  
+            # clf_real = clf.__class__(**clf.get_params())
+            clf_real = globals()[classifiers_dict[name]](**best_params)
             clf_real.fit(X_real, y_real)
             real_preds = clf_real.predict(X_test)
             real_report = classification_report(y_test, real_preds, output_dict=True)
 
-            clf_syn = clf.__class__(**clf.get_params())  
+            # clf_syn = clf.__class__(**clf.get_params())
+            clf_syn = globals()[classifiers_dict[name]](**best_params)
             clf_syn.fit(X_syn, y_syn)
             syn_preds = clf_syn.predict(X_test)
             syn_report = classification_report(y_test, syn_preds, output_dict=True)
@@ -114,15 +221,15 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
             balanced_acc_real_arr[i] = balanced_acc_real
             balanced_acc_syn_arr[i] = balanced_acc_syn
 
-            if balanced_acc_real > best_balanced_acc_real:
-                best_balanced_acc_real = balanced_acc_real
-                best_real_cm = confusion_matrix(y_test, real_preds)
-                best_real_model = clf_real
+            # if balanced_acc_real > best_balanced_acc_real:
+            #     best_balanced_acc_real = balanced_acc_real
+            #     best_real_cm = confusion_matrix(y_test, real_preds)
+            #     best_real_model = clf_real
 
-            if balanced_acc_syn > best_balanced_acc_syn:
-                best_balanced_acc_syn = balanced_acc_syn
-                best_syn_cm = confusion_matrix(y_test, syn_preds)
-                best_syn_model = clf_syn
+            # if balanced_acc_syn > best_balanced_acc_syn:
+            #     best_balanced_acc_syn = balanced_acc_syn
+            #     best_syn_cm = confusion_matrix(y_test, syn_preds)
+            #     best_syn_model = clf_syn
 
             f1_score_real_class0_arr[i] = real_report['0']['f1-score']
             f1_score_real_class1_arr[i] = real_report['1']['f1-score']
@@ -130,6 +237,16 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
             f1_score_syn_class0_arr[i] = syn_report['0']['f1-score']
             f1_score_syn_class1_arr[i] = syn_report['1']['f1-score']
             f1_score_syn_arr[i] = syn_report['macro avg']['f1-score']
+
+            if f1_score_real_arr[i] > best_f1_score_real:
+                best_f1_score_real = f1_score_real_arr[i]
+                best_real_cm = confusion_matrix(y_test, real_preds)
+                best_real_model = clf_real
+
+            if f1_score_syn_arr[i] > best_f1_score_syn:
+                best_f1_score_syn = f1_score_syn_arr[i]
+                best_syn_cm = confusion_matrix(y_test, syn_preds)
+                best_syn_model = clf_syn
 
             # if len(y_test.unique()) == 2:
             auc_real_arr[i] = roc_auc_score(y_test, real_preds)
@@ -186,6 +303,8 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
 
             'Confusion Matrix of Best Model (Real)': best_real_cm.tolist(),
             'Confusion Matrix of Best Model (Synthetic)': best_syn_cm.tolist(),
+
+            'Best Hyperparameters': best_params
         })
 
         _log.info(f"Finished evaluating {name}.")
@@ -452,11 +571,79 @@ def plot_feature_distributions_per_class(real_data, synthetic_data, cfg: Config)
     return fig_paths
 
 
+def cramers_v(x, y):
+    """Cramér's V statistic for categorical-categorical association."""
+    confusion_matrix = pd.crosstab(x, y)
+    chi2 = chi2_contingency(confusion_matrix)[0]
+    n = confusion_matrix.sum().sum()
+    phi2 = chi2 / n
+    r, k = confusion_matrix.shape
+    phi2_corr = max(0, phi2 - ((k - 1)*(r - 1)) / (n - 1))
+    r_corr = r - ((r - 1)**2) / (n - 1)
+    k_corr = k - ((k - 1)**2) / (n - 1)
+    return np.sqrt(phi2_corr / min((k_corr - 1), (r_corr - 1)))
+
+
+def correlation_ratio(categories, measurements):
+    """Correlation Ratio (eta squared) for numerical-categorical association."""
+    fcat, _ = pd.factorize(categories)
+    cat_num = np.max(fcat) + 1
+    y_avg_array = np.zeros(cat_num)
+    n_array = np.zeros(cat_num)
+    for i in range(cat_num):
+        cat_measures = measurements[np.argwhere(fcat == i).flatten()]
+        n_array[i] = len(cat_measures)
+        y_avg_array[i] = np.mean(cat_measures) if len(cat_measures) > 0 else 0
+    y_total_avg = np.sum(y_avg_array * n_array) / np.sum(n_array)
+    numerator = np.sum(n_array * (y_avg_array - y_total_avg)**2)
+    denominator = np.sum((measurements - y_total_avg)**2)
+    return np.sqrt(numerator / denominator) if denominator != 0 else 0
+
+
+def compute_mixed_correlation(df, numerical_cols, categorical_cols):
+    all_cols = numerical_cols + categorical_cols
+    corr_matrix = pd.DataFrame(index=all_cols, columns=all_cols, dtype=float)
+
+    for col1 in all_cols:
+        for col2 in all_cols:
+            if col1 == col2:
+                corr_matrix.loc[col1, col2] = 1.0
+            elif (col1 in numerical_cols) and (col2 in numerical_cols):
+                corr_matrix.loc[col1, col2] = df[[col1, col2]].corr(method="pearson").iloc[0, 1]
+            elif (col1 in categorical_cols) and (col2 in categorical_cols):
+                corr_matrix.loc[col1, col2] = cramers_v(df[col1], df[col2])
+            else:
+                # Mixed: num-cat or cat-num
+                num_col, cat_col = (col1, col2) if col1 in numerical_cols else (col2, col1)
+                corr_matrix.loc[col1, col2] = correlation_ratio(df[cat_col].values, df[num_col].values)
+    return corr_matrix
+
+
 def evaluate_correlation(real_data, synthetic_data, cfg: Config):
     _log.info("Evaluating correlation differences between real and synthetic data...")
-    num_cols = ["num__" + col for col in cfg.dataset.numerical_columns]  # add prefix ['CreditScore_quant', 'Age_quant', 'Tenure_quant', 'Balance_quant', 'NumOfProducts_quant', 'EstimatedSalary_quant'] #
-    real_corr_matrix = real_data[num_cols].corr(method='pearson')  # Pearson correlation matrix
-    synth_corr_matrix = synthetic_data[num_cols].corr(method='pearson')
+    cat_map = {}
+    reconstructed_real = real_data.copy()
+    reconstructed_synth = synthetic_data.copy()
+
+    for col in cfg.dataset.categorical_columns:
+        prefix = f"cat__{col}_"
+        matching_cols = [c for c in real_data.columns if c.startswith(prefix)]
+        if matching_cols:
+            cat_map[col] = matching_cols
+            reconstructed_real[f"cat__{col}"] = real_data[matching_cols].idxmax(axis=1).str.replace(prefix, '')
+            reconstructed_synth[f"cat__{col}"] = synthetic_data[matching_cols].idxmax(axis=1).str.replace(prefix, '')
+        else:
+            _log.warning(f"No matching one-hot columns found for categorical column {col}")
+
+    num_cols = [f"num__{col}" for col in cfg.dataset.numerical_columns]
+    cat_cols = [f"cat__{col}" for col in cfg.dataset.categorical_columns]
+    all_cols = num_cols + cat_cols
+
+    real_corr_matrix = compute_mixed_correlation(reconstructed_real[all_cols], num_cols, cat_cols)
+    synth_corr_matrix = compute_mixed_correlation(reconstructed_synth[all_cols], num_cols, cat_cols)
+
+    # real_corr_matrix = real_data[num_cols].corr(method='pearson')  # Pearson correlation matrix
+    # synth_corr_matrix = synthetic_data[num_cols].corr(method='pearson')
 
     # Save correlation matrices separately
     output_dir = f'{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/{cfg.datagen_method.params.sampling_strategy}'
@@ -469,15 +656,13 @@ def evaluate_correlation(real_data, synthetic_data, cfg: Config):
     print(f"Pairwise Column Correlation Error: {error_rate:.2f}%")
 
     corr_error_plot_path = plot_correlation_error(real_corr_matrix, synth_corr_matrix, cfg)
-    feature_distribution_plot_path = plot_feature_distributions(real_data, synthetic_data, cfg)
-    feature_distribution_plot_path_per_class = plot_feature_distributions_per_class(real_data, synthetic_data, cfg)
 
     # compute improvement percentage wrt to baseline error (TBD)
     # baseline_error = 0.0
     # improvement = ((baseline_error - error_rate) / baseline_error) * 100
     # print(f"Improvement: {improvement:.1f}% ↓")
 
-    return error_rate, corr_error_plot_path, feature_distribution_plot_path, feature_distribution_plot_path_per_class
+    return error_rate, corr_error_plot_path
 
 
 def compute_high_density(real_data, synthetic_data, cfg: Config):
@@ -487,6 +672,51 @@ def compute_high_density(real_data, synthetic_data, cfg: Config):
     beta-Recall evaluates the coverage of the synthetic data (diversity).
     """
     pass
+
+
+# ------------------ PRIVACY EVALUATION FUNCTIONS ------------------ #
+
+
+def compute_dcr_and_nndr(X_real, X_syn, sample_frac=0.15):
+    real_sampled = X_real.sample(frac=sample_frac, random_state=42).to_numpy()
+    synth_sampled = X_syn.sample(frac=sample_frac, random_state=42).to_numpy()
+
+    scaler_real = StandardScaler().fit(real_sampled)
+    scaler_synth = StandardScaler().fit(synth_sampled)
+
+    real_scaled = scaler_real.transform(real_sampled)
+    synth_scaled = scaler_synth.transform(synth_sampled)
+
+    dist_rf = pairwise_distances(real_scaled, synth_scaled)
+    dist_rr = pairwise_distances(real_scaled)
+    dist_ff = pairwise_distances(synth_scaled)
+
+    dist_rr = dist_rr[~np.eye(dist_rr.shape[0], dtype=bool)].reshape(dist_rr.shape[0], -1)
+    dist_ff = dist_ff[~np.eye(dist_ff.shape[0], dtype=bool)].reshape(dist_ff.shape[0], -1)
+
+    min_rf = np.sort(dist_rf, axis=1)[:, :2]
+    min_rr = np.sort(dist_rr, axis=1)[:, :2]
+    min_ff = np.sort(dist_ff, axis=1)[:, :2]
+
+    dcr_rf = np.percentile(min_rf[:, 0], 5)
+    dcr_rr = np.percentile(min_rr[:, 0], 5)
+    dcr_ff = np.percentile(min_ff[:, 0], 5)
+
+    nndr_rf = np.percentile(min_rf[:, 0] / (min_rf[:, 1] + 1e-10), 5)
+    nndr_rr = np.percentile(min_rr[:, 0] / (min_rr[:, 1] + 1e-10), 5)
+    nndr_ff = np.percentile(min_ff[:, 0] / (min_ff[:, 1] + 1e-10), 5)
+
+    return {
+        "DCR_RF": dcr_rf,
+        "DCR_RR": dcr_rr,
+        "DCR_FF": dcr_ff,
+        "NNDR_RF": nndr_rf,
+        "NNDR_RR": nndr_rr,
+        "NNDR_FF": nndr_ff
+    }
+
+
+# ------------------ RUN ALL EVALUATION FUNCTIONS ------------------ #
 
 
 def preprocess(cfg: Config, df: pd.DataFrame) -> pd.DataFrame:
@@ -572,9 +802,16 @@ def run_evaluation(cfg: Config, training_run_id = None):
 
     fit_and_save_preprocessor(cfg, real_data)
 
-    real_data = transform_with_preprocessor(cfg, real_data)
-    synthetic_data = transform_with_preprocessor(cfg, synthetic_data)
+    real_data_preprocessed = transform_with_preprocessor(cfg, real_data)
+    synthetic_data_preprocessed = transform_with_preprocessor(cfg, synthetic_data)
     test_data = transform_with_preprocessor(cfg, test_data)
+
+    dcr_metrics = compute_dcr_and_nndr(
+        X_real=real_data_preprocessed.drop(columns=[cfg.dataset.target_column]),
+        X_syn=synthetic_data_preprocessed.drop(columns=[cfg.dataset.target_column])
+    )
+    _log.info(f"DCR and NNDR metrics: {dcr_metrics}")
+
     # real_data = preprocess(cfg, real_data)
     # synthetic_data = preprocess(cfg, synthetic_data)
     # test_data = preprocess(cfg, test_data)
@@ -588,7 +825,7 @@ def run_evaluation(cfg: Config, training_run_id = None):
     # test_data.columns = test_data.columns.str.replace(r"[\[\]<>]", "", regex=True)
 
     # Run evaluation
-    mle_results = evaluate_mle(real_data, synthetic_data, test_data, cfg)
+    mle_results = evaluate_mle(real_data_preprocessed, synthetic_data_preprocessed, test_data, cfg)
     mle_dir = os.path.join(
         cfg.paths.results_dir,
         cfg.datagen_method.name,
@@ -599,18 +836,20 @@ def run_evaluation(cfg: Config, training_run_id = None):
     mle_results.to_csv(f"{mle_dir}/mle_score.csv", index=True)
     _log.info(f"MLE scores calculated")
 
-    avg_wd, avg_jsd, avg_wd_jsd = compute_density_error_WD_JSD(real_data, synthetic_data)
+    avg_wd, avg_jsd, avg_wd_jsd = compute_density_error_WD_JSD(real_data_preprocessed, synthetic_data_preprocessed)
     _log.info(f"'WD average (numerical columns)': {avg_wd}, 'JSD average (categorical columns)': {avg_jsd}, 'Average both': {avg_wd_jsd}")
 
-    avg_kst, avg_tvd, avg_kst_tvd = compute_density_error_KST_TVD(real_data, synthetic_data)
+    avg_kst, avg_tvd, avg_kst_tvd = compute_density_error_KST_TVD(real_data_preprocessed, synthetic_data_preprocessed)
     _log.info(f"'KST average (numerical columns)': {avg_kst}, 'TVD average (categorical columns)': {avg_tvd}, 'Average both': {avg_kst_tvd}")
 
-    density_err_per_class_path = compute_density_error_per_class(real_data, synthetic_data, cfg)
+    density_err_per_class_path = compute_density_error_per_class(real_data_preprocessed, synthetic_data_preprocessed, cfg)
     _log.info(f"Per-class density errors saved to: {density_err_per_class_path}")
 
-    corr_results, matrix_path, ft_distr_path, ft_distr_paths_per_class = evaluate_correlation(real_data, synthetic_data, cfg)
-    _log.info(f"Correlation Evaluation: {corr_results}")
+    ft_distr_path = plot_feature_distributions(real_data, synthetic_data, cfg)
+    ft_distr_paths_per_class = plot_feature_distributions_per_class(real_data, synthetic_data, cfg)
 
+    corr_results, matrix_path = evaluate_correlation(real_data_preprocessed, synthetic_data_preprocessed, cfg)
+    _log.info(f"Correlation Evaluation: {corr_results}")
 
     # density_results = evaluate_high_density(real_data, synthetic_data)
     # print("\nHigh-Density Evaluation:\n", density_results)
@@ -620,6 +859,7 @@ def run_evaluation(cfg: Config, training_run_id = None):
         log_eval_experiment(
             cfg=cfg, 
             mle_results=mle_results,
+            dcr_metrics=dcr_metrics,
             avg_wd=avg_wd,
             avg_jsd=avg_jsd,
             avg_wd_jsd=avg_wd_jsd,

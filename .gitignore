@@ -9,7 +9,7 @@ outputs/
 ##########################
 
 # ignore all local configuration
-src/syngen/baselines/ctabgan/** 
+# src/syngen/baselines/ctabgan/** 
 src/syngen/baselines/tabddpm/** 
 src/syngen/baselines/tabdiff/** 
 src/syngen/baselines/qolmat/** 

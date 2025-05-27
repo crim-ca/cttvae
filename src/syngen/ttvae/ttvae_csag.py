@@ -91,7 +91,7 @@ class DecoderBlock(nn.Module):
         super().__init__()
         self.self_attn = nn.MultiheadAttention(embed_dim, nhead, dropout=dropout, batch_first=True)
         self.cross_attn = nn.MultiheadAttention(embed_dim, nhead, dropout=dropout, batch_first=True)
-        # self.csag = CSAG(embed_dim)
+        self.csag = CSAG(embed_dim)
         self.linear1 = nn.Linear(embed_dim, dim_feedforward)
         self.linear2 = nn.Linear(dim_feedforward, embed_dim)
         self.dropout = nn.Dropout(dropout)
@@ -268,7 +268,7 @@ class TTVAECSAG():
             if curr_loss < best_loss:
               best_loss = loss.item()
               patience = 0
-              torch.save(self, save_path+'/model.pt')
+              torch.save(self, save_path+'/ttvae_csag.pt')
             else:
                 patience += 1
                 if patience == 500:

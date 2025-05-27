@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from imblearn.over_sampling import RandomOverSampler, SMOTE
+from imblearn.over_sampling import RandomOverSampler, SMOTE, SMOTENC
 import pandas as pd
 import numpy as np
 import pandas as pd
@@ -94,6 +94,60 @@ class Smote(InterpolationMethods):
         super().__init__(sampling_strategy, random_state)
         self.sampler = SMOTE(sampling_strategy=sampling_strategy, random_state=random_state)
     
+
+    def _generate_fully_synthetic(self, cfg: Config, df: pd.DataFrame):
+        target_col = cfg.dataset.target_column
+        n_total = len(df)
+
+        X = df.drop(columns=[target_col])
+        y = df[target_col]
+
+        proportions = y.value_counts(normalize=True)
+        samples_per_class = {cls: int(n_total * prop) for cls, prop in proportions.items()}
+
+        synthetic_parts = []
+
+        for cls, n_samples in samples_per_class.items():
+            class_df = df[df[target_col] == cls].reset_index(drop=True)
+            if len(class_df) < 2:
+                continue
+
+            X_cls = class_df.drop(columns=[target_col]).values
+            y_cls = class_df[target_col].values
+
+            nn = NearestNeighbors(n_neighbors=2).fit(X_cls)
+            neighbors = nn.kneighbors(return_distance=False)
+
+            synth_rows = []
+            for _ in range(n_samples):
+                i = np.random.randint(len(X_cls))
+                j = neighbors[i][1]
+                lam = np.random.rand()
+                interpolated = lam * X_cls[i] + (1 - lam) * X_cls[j]
+                synth_rows.append(interpolated)
+
+            synth_df = pd.DataFrame(synth_rows, columns=class_df.columns.drop(target_col))
+            synth_df[target_col] = cls
+            synthetic_parts.append(synth_df)
+
+        synthetic_df = pd.concat(synthetic_parts, axis=0).reset_index(drop=True)
+        save_synthetic_data(cfg, df, synthetic_data=synthetic_df)
+        return synthetic_df
+
+
+    def generate(self, cfg: Config, df: pd.DataFrame):
+        if self.sampling_strategy == "all":
+            return self._generate_fully_synthetic(cfg, df)
+        else:
+            return super().generate(cfg, df)
+
+
+class SmoteENC(InterpolationMethods):
+
+    def __init__(self, sampling_strategy='minority', random_state=None):
+        super().__init__(sampling_strategy, random_state)
+        self.sampler = SMOTENC(sampling_strategy=sampling_strategy, random_state=random_state)
+
 
     def _generate_fully_synthetic(self, cfg: Config, df: pd.DataFrame):
         target_col = cfg.dataset.target_column
@@ -331,304 +385,17 @@ class TVAEGenerator(BaseSDVGenerator):
 
     def get_model_class(self):
         return TVAESynthesizer
-
-
-# class TransformerGenerator:
-
-#     def __init__(self, epochs, batch_size, sampling_strategy, verbose=True):
-#         self.epochs = epochs
-#         self.batch_size = batch_size
-#         self.sampling_strategy = sampling_strategy
-#         self.verbose = verbose
-#         self.model = None
-
-
-#     def _load_model(self, cfg):
-#         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
-#         artifacts_path = os.path.join(cfg.paths.datagen_methods_dir, f"{cfg.datagen_method.name}/{cfg.dataset.name}")
-
-#         # Load preprocessing
-#         with open(os.path.join(artifacts_path, "preprocessing.pkl"), "rb") as f:
-#             metadata = pickle.load(f)
-#             self.category_dims = metadata["category_dims"]
-#             self.label_encoders = metadata["label_encoders"]
-#             self.scaler = metadata["scaler"]
-
-#         # Reconstruct model
-#         self.model = ConditionalTabTransformer(
-#             num_categories=len(self.category_dims),
-#             category_dims=self.category_dims,
-#             num_numeric=self.scaler.n_features_in_,
-#             condition_dim=1,
-#             embed_dim=128,
-#             hidden_dim=256,
-#             num_heads=4,
-#             num_layers=4,
-#             dropout=0.1,
-#             block="prenorm"
-#         ).to(device)
-
-#         # Load checkpoint correctly
-#         model_path = os.path.join(artifacts_path, cfg.datagen_method.model_filename)
-#         checkpoint = torch.load(model_path, map_location=device)
-#         self.model.load_state_dict(checkpoint["model_state"])
-#         self.model.training_history = checkpoint.get("training_history", {})
-#         self.model.eval()
-
-
-#     def _decode_output(self, cat_logits, num_out):
-#         # Decode categorical using argmax, then inverse_transform with label_encoders
-#         cat_outputs = []
-#         for i, logits in enumerate(cat_logits):
-#             preds = torch.argmax(logits, dim=1).cpu().numpy()
-#             cat_outputs.append(self.label_encoders[i].inverse_transform(preds))
-
-#         cat_df = pd.DataFrame(np.stack(cat_outputs, axis=1), columns=self.cfg.dataset.categorical_columns)
-
-
-#         # Denormalize numeric
-#         num_out = num_out.detach().cpu().numpy()
-#         num_df = pd.DataFrame(self.scaler.inverse_transform(num_out), columns=self.cfg.dataset.numerical_columns)
-
-#         return pd.concat([cat_df, num_df], axis=1)
-    
-
-#     def reencode_with_label_encoders(self, cfg:Config, df):
-#         df_encoded = df.copy()
-#         for i, col in enumerate(self.label_encoders):
-#             colname = cfg.dataset.categorical_columns[i]
-#             if colname in df_encoded.columns:
-#                 df_encoded[colname] = self.label_encoders[i].transform(df_encoded[colname])
-#         return df_encoded
-
-
-#     def fit(self, cfg:Config, X):
-#         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
-#         # === Step 1: Extract data ===
-#         target_col = cfg.dataset.target_column
-#         y = X[target_col].values
-#         cond = torch.tensor(y).float().unsqueeze(1).to(device)  # (B, 1)
-
-#         # Get categorical and numerical columns
-#         cat_cols = cfg.dataset.preprocess.cat_columns
-#         num_cols = cfg.dataset.preprocess.num_columns
-
-#         print(X.columns)
-
-#         # Encode categorical
-#         x_cat = np.zeros((len(X), len(cat_cols)), dtype=int)
-#         category_dims = []
-#         label_encoders = []
-#         for i, col in enumerate(cat_cols):
-#             le = LabelEncoder()
-#             x_cat[:, i] = le.fit_transform(X[col])
-#             category_dims.append(len(le.classes_))
-#             label_encoders.append(le)
-#         x_cat = torch.tensor(x_cat).long().to(device)
-
-#         # Normalize numeric
-#         scaler = MinMaxScaler()
-#         x_num = torch.tensor(scaler.fit_transform(X[num_cols])).float().to(device)
-#         num_numeric = x_num.shape[1]
-
-#         # === Step 2: Model instantiation ===
-#         self.model = ConditionalTransformer(
-#             num_categories=len(cat_cols),
-#             category_dims=category_dims,
-#             num_numeric=num_numeric,
-#             condition_dim=cond.shape[1],
-#             embed_dim=128,
-#             hidden_dim=256,
-#             num_heads=4,
-#             num_layers=4,
-#             dropout=0.1,
-#             block="prenorm"
-#         ).to(device)
-
-#         # === Step 3: Train loop ===
-#         dataset = TensorDataset(x_cat, x_num, cond)
-#         dataloader = DataLoader(dataset, batch_size=self.batch_size, shuffle=True)
-
-#         optimizer = torch.optim.Adam(self.model.parameters(), lr=1e-3)
-#         criterion_num = nn.MSELoss()
-#         criterion_cat = nn.CrossEntropyLoss()  # Replace with focal_loss if needed
-
-#         self.model.train()
-#         for epoch in range(self.epochs):
-#             epoch_loss = 0.0
-#             total_loss = 0.0
-#             total_loss_cat = 0.0
-#             total_loss_num = 0.0
-#             for batch_cat, batch_num, batch_cond in dataloader:
-#                 optimizer.zero_grad()
-#                 out_cat_logits, out_num = self.model(batch_cat, batch_num, batch_cond)
-
-#                 # === Step 4: Compute loss ===
-#                 loss_cat = 0.0
-#                 for i, logits in enumerate(out_cat_logits):
-#                     loss_cat += criterion_cat(logits, batch_cat[:, i])
-
-#                 loss_num = criterion_num(out_num, batch_num)
-#                 loss = loss_cat + loss_num
-
-#                 loss.backward()
-#                 optimizer.step()
-#                 epoch_loss += loss.item()
-
-#                 total_loss += loss.item()
-#                 total_loss_cat += loss_cat.item()
-#                 total_loss_num += loss_num.item()
-
-#             if self.verbose:
-#                 print(f"[Epoch {epoch+1}/{self.epochs}] Loss: {epoch_loss:.4f}")
-            
-#             self.model.training_history["epoch_loss"].append(total_loss / len(dataloader))
-#             self.model.training_history["epoch_loss_cat"].append(total_loss_cat / len(dataloader))
-#             self.model.training_history["epoch_loss_num"].append(total_loss_num / len(dataloader))
-
-#         # === Step 5: Save model
-#         model_path = os.path.join(cfg.paths.datagen_methods_dir, f"{cfg.datagen_method.name}/{cfg.dataset.name}")
-#         os.makedirs(model_path, exist_ok=True)
-#         torch.save(self.model.state_dict(), os.path.join(model_path, cfg.datagen_method.model_filename))
-
-#         self.category_dims = category_dims
-#         self.label_encoders = label_encoders
-#         self.scaler = scaler
-
-#         # Save metadata
-#         with open(os.path.join(model_path, "preprocessing.pkl"), "wb") as f:
-#             pickle.dump({
-#                 "category_dims": category_dims,
-#                 "label_encoders": label_encoders,
-#                 "scaler": scaler
-#             }, f)
-
-
-#     def generate_minority(self, cfg, df, n_to_generate=None):
-#         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-#         self._load_model(cfg)
-
-#         target_col = cfg.dataset.target_column
-#         minority_class = df[target_col].value_counts().idxmin()
-#         if n_to_generate is None:
-#             n_to_generate = df[target_col].value_counts().min()
-
-#         cond = torch.tensor([[minority_class]] * n_to_generate).float().to(self.model.cls_token.device)
-
-#         # Randomly sample categorical indices within valid category ranges
-#         x_cat = torch.stack([
-#             torch.randint(0, dim, (n,), dtype=torch.long) for dim in self.category_dims
-#         ], dim=1).to(device)
-
-#         # Sample small Gaussian noise for numeric input
-#         x_num = torch.randn((n, self.scaler.n_features_in_), dtype=torch.float).to(device) * 0.1
-
-#         with torch.no_grad():
-#             cat_logits, num_out = self.model(x_cat, x_num, cond)
-
-#         gen_df = self._decode_output(cat_logits, num_out)
-#         gen_df[cfg.dataset.target_column] = minority_class
-#         return gen_df
-
-
-#     def generate_not_majority(self, cfg, df):
-#         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-#         self._load_model(cfg)
-
-#         target_col = cfg.dataset.target_column
-#         class_counts = df[target_col].value_counts()
-#         majority_class = class_counts.idxmax()
-#         total_to_generate = class_counts.max() - class_counts[class_counts.index != majority_class].sum()
-
-#         all_synthetic = []
-#         for cls in class_counts.index:
-#             if cls == majority_class:
-#                 continue
-#             n_to_generate = class_counts[majority_class] - class_counts[cls]
-#             cond = torch.tensor([[cls]] * n_to_generate).float().to(self.model.cls_token.device)
-
-#             # Randomly sample categorical indices within valid category ranges
-#             x_cat = torch.stack([
-#                 torch.randint(0, dim, (n,), dtype=torch.long) for dim in self.category_dims
-#             ], dim=1).to(device)
-
-#             # Sample small Gaussian noise for numeric input
-#             x_num = torch.randn((n, self.scaler.n_features_in_), dtype=torch.float).to(device) * 0.1
-
-#             with torch.no_grad():
-#                 cat_logits, num_out = self.model(x_cat, x_num, cond)
-
-#             gen_df = self._decode_output(cat_logits, num_out)
-#             gen_df[cfg.dataset.target_column] = cls
-#             all_synthetic.append(gen_df)
-
-#         return pd.concat(all_synthetic, axis=0).reset_index(drop=True)
-
-
-#     def generate_all(self, cfg, df, n_to_generate=None):
-#         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-#         self._load_model(cfg)
-
-#         target_col = cfg.dataset.target_column
-#         class_counts = df[target_col].value_counts()
-
-#         if n_to_generate is None:
-#             n_to_generate = len(df)
-
-#         proportions = class_counts / len(df)
-#         samples_per_class = (proportions * n_to_generate).astype(int)
-
-#         all_synthetic = []
-#         for cls, n in samples_per_class.items():
-#             # Randomly sample categorical indices within valid category ranges
-#             x_cat = torch.stack([
-#                 torch.randint(0, dim, (n,), dtype=torch.long) for dim in self.category_dims
-#             ], dim=1).to(device)
-
-#             # Sample small Gaussian noise for numeric input
-#             x_num = torch.randn((n, self.scaler.n_features_in_), dtype=torch.float).to(device) * 0.1
-
-#             x_cat = x_cat.to(device)
-#             x_num = x_num.to(device)
-
-#             with torch.no_grad():
-#                 cat_logits, num_out = self.model(x_cat, x_num, None)
-
-#             gen_df = self._decode_output(cat_logits, num_out)
-#             gen_df[cfg.dataset.target_column] = cls
-#             all_synthetic.append(gen_df)
-
-#         return pd.concat(all_synthetic, axis=0).reset_index(drop=True)
-
-
-#     def generate(self, cfg:Config, df, n_to_generate=None):
-#         if self.sampling_strategy == '':
-#             for strat in ['all', 'minority', 'not_majority']:
-#                 synthetic_data = getattr(self, f"generate_{strat}")(cfg, df)
-#                 save_synthetic_data(cfg, df, synthetic_data)
-#             return None
-
-#         if self.sampling_strategy == "minority":
-#             synthetic_data = self.generate_minority(cfg, df, n_to_generate)
-#         elif self.sampling_strategy == "not majority":
-#             synthetic_data = self.generate_not_majority(cfg, df)
-#         elif self.sampling_strategy == "all":
-#             synthetic_data = self.generate_all(cfg, df)
-#         else:
-#             raise ValueError(f"Unknown sampling strategy: {self.sampling_strategy}")
-        
-#         save_synthetic_data(cfg, df, synthetic_data)
-#         return synthetic_data
     
 
 class TabMTGenerator:
 
-    def __init__(self, epochs, batch_size, sampling_strategy, verbose=True):
+    def __init__(self, epochs, batch_size, sampling_strategy, d_model, nhead, num_layers, verbose=True):
         self.epochs = epochs
         self.batch_size = batch_size
         self.sampling_strategy = sampling_strategy
+        self.d_model = d_model
+        self.nhead = nhead
+        self.num_layers = num_layers
         self.verbose = verbose
         self.model = None
         self.category_dims = None
@@ -690,7 +457,7 @@ class TabMTGenerator:
         df_tensor, is_minority = self.preprocess(cfg, X)
 
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self.model = MaskedTransformer(field_dims=self.field_dims, d_model=64, nhead=4, num_layers=4).to(device)
+        self.model = MaskedTransformer(field_dims=self.field_dims, d_model=self.d_model, nhead=self.nhead, num_layers=self.num_layers).to(device)
         optimizer = torch.optim.Adam(self.model.parameters(), lr=5e-4)
         scheduler = torch.optim.lr_scheduler.LambdaLR(
             optimizer,
@@ -711,7 +478,9 @@ class TabMTGenerator:
                 optimizer.step()
                 scheduler.step()
                 total_loss += loss.item() * batch.size(0)
-            self.model.training_history.append(total_loss / len(loader.dataset))
+            self.model.loss_values = pd.concat([self.model.loss_values,
+                                          pd.DataFrame([{'Epoch': epoch + 1, 'Loss': total_loss / len(loader.dataset)}])],
+                                         ignore_index=True)
 
             print(f"Epoch {epoch+1} | Loss: {total_loss / len(df_tensor):.4f}")
 
@@ -861,11 +630,19 @@ class TabMTGenerator:
 
 
 class TTVAEGenerator:
-    def __init__(self, epochs, batch_size, sampling_strategy, verbose=True):
+    def __init__(self, epochs, batch_size, sampling_strategy, verbose=True, l2scale=1e-5, loss_factor=2, latent_dim=32,
+                 embedding_dim=128, nhead=8, dim_feedforward=1028, dropout=0.1):
         self.epochs = epochs
         self.batch_size = batch_size
         self.sampling_strategy = sampling_strategy
         self.verbose = verbose
+        self.l2scale = l2scale
+        self.loss_factor = loss_factor
+        self.latent_dim = latent_dim
+        self.embedding_dim = embedding_dim
+        self.nhead = nhead
+        self.dim_feedforward = dim_feedforward
+        self.dropout = dropout
         self.model = None
         self.training_history = []
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -883,9 +660,16 @@ class TTVAEGenerator:
             epochs=self.epochs,
             batch_size=self.batch_size,
             device=self.device,
-            verbose=self.verbose
+            verbose=self.verbose,
+            l2scale=self.l2scale,
+            loss_factor=self.loss_factor,
+            latent_dim=self.latent_dim,
+            embedding_dim=self.embedding_dim,
+            nhead=self.nhead,
+            dim_feedforward=self.dim_feedforward,
+            dropout=self.dropout
         )
-        
+
         # Important: give it the correct save_dir according to sampling_strategy
         print(f"Saving model to {save_dir}")
         _log.info(f"Saving model to {save_dir}")
@@ -893,14 +677,14 @@ class TTVAEGenerator:
         model.fit(df, discrete_columns=discrete_cols, save_path=save_dir)
 
         self.model = model
-        self.training_history.append({"final_loss": None})
+        self.training_history = model.loss_values
 
     def _load_model(self, cfg):
         model_path = os.path.join(
             cfg.paths.datagen_methods_dir,
             cfg.datagen_method.name,
             cfg.datagen_method.params.sampling_strategy,
-            "model.pt"   # NOT just under dataset name!
+            "ttvae.pt"
         )
         self.model = torch.load(model_path, map_location=self.device)
 
@@ -968,11 +752,19 @@ class TTVAEGenerator:
     
 
 class TTVAECSAGGenerator:
-    def __init__(self, epochs, batch_size, sampling_strategy, verbose=True):
+    def __init__(self, epochs, batch_size, sampling_strategy, verbose=True, l2scale=1e-5, loss_factor=2, latent_dim=32,
+                 embedding_dim=128, nhead=8, dim_feedforward=1028, dropout=0.1):
         self.epochs = epochs
         self.batch_size = batch_size
         self.sampling_strategy = sampling_strategy
         self.verbose = verbose
+        self.l2scale = l2scale
+        self.loss_factor = loss_factor
+        self.latent_dim = latent_dim
+        self.embedding_dim = embedding_dim
+        self.nhead = nhead
+        self.dim_feedforward = dim_feedforward
+        self.dropout = dropout
         self.model = None
         self.training_history = []
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -989,10 +781,20 @@ class TTVAECSAGGenerator:
             epochs=self.epochs,
             batch_size=self.batch_size,
             device=self.device,
-            verbose=self.verbose
+            verbose=self.verbose,
+            l2scale=self.l2scale,
+            loss_factor=self.loss_factor,
+            latent_dim=self.latent_dim,
+            embedding_dim=self.embedding_dim,
+            nhead=self.nhead,
+            dim_feedforward=self.dim_feedforward,
+            dropout=self.dropout
         )
         
         # Important: give it the correct save_dir according to sampling_strategy
+        print(f"Saving model to {save_dir}")
+        _log.info(f"Saving model to {save_dir}")
+        _log.info(f"Fitting TTVAE model with CSAG...")
         model.fit(df, discrete_columns=discrete_cols, save_path=save_dir)
 
         self.model = model
@@ -1037,7 +839,7 @@ class TTVAECSAGGenerator:
             _log.warning("No need to generate minority samples — already balanced.")
             return df.copy()
 
-        _log.info(f"Generating {n_to_generate} minority class ({minority_class}) samples using TTVAE...")
+        _log.info(f"Generating {n_to_generate} minority class ({minority_class}) samples using TTVAE with CSAG...")
 
         # Sample synthetic data
         synthetic_samples = self.model.sample(n_samples=n_to_generate)
@@ -1071,11 +873,19 @@ class TTVAECSAGGenerator:
 
 
 class TTVAETBSGenerator:
-    def __init__(self, epochs, batch_size, sampling_strategy, verbose=True):
+    def __init__(self, epochs, batch_size, sampling_strategy, verbose=True, l2scale=1e-5, loss_factor=2, latent_dim=32,
+                 embedding_dim=128, nhead=8, dim_feedforward=1028, dropout=0.1):
         self.epochs = epochs
         self.batch_size = batch_size
         self.sampling_strategy = sampling_strategy
         self.verbose = verbose
+        self.l2scale = l2scale
+        self.loss_factor = loss_factor
+        self.latent_dim = latent_dim
+        self.embedding_dim = embedding_dim
+        self.nhead = nhead
+        self.dim_feedforward = dim_feedforward
+        self.dropout = dropout
         self.model = None
         self.training_history = []
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -1093,12 +903,19 @@ class TTVAETBSGenerator:
             epochs=self.epochs,
             batch_size=self.batch_size,
             device=self.device,
-            verbose=self.verbose
+            verbose=self.verbose,
+            l2scale=self.l2scale,
+            loss_factor=self.loss_factor,
+            latent_dim=self.latent_dim,
+            embedding_dim=self.embedding_dim,
+            nhead=self.nhead,
+            dim_feedforward=self.dim_feedforward,
+            dropout=self.dropout
         )
 
         print(f"Saving model to {save_dir}")
         _log.info(f"Saving model to {save_dir}")
-        _log.info(f"Fitting TTVAE model...")
+        _log.info(f"Fitting TTVAE model with TBS...")
         model.fit(df, discrete_columns=discrete_cols, save_path=save_dir)
 
         self.model = model
@@ -1173,11 +990,19 @@ class TTVAETBSGenerator:
 
 
 class CTTVAEGenerator:
-    def __init__(self, epochs, batch_size, sampling_strategy, verbose=True):
+    def __init__(self, epochs, batch_size, sampling_strategy, verbose=True, l2scale=1e-5, loss_factor=2, latent_dim=32,
+                 embedding_dim=128, nhead=8, dim_feedforward=1028, dropout=0.1):
         self.epochs = epochs
         self.batch_size = batch_size
         self.sampling_strategy = sampling_strategy
         self.verbose = verbose
+        self.l2scale = l2scale
+        self.loss_factor = loss_factor
+        self.latent_dim = latent_dim
+        self.embedding_dim = embedding_dim
+        self.nhead = nhead
+        self.dim_feedforward = dim_feedforward
+        self.dropout = dropout
         self.model = None
         self.training_history = []
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -1195,7 +1020,14 @@ class CTTVAEGenerator:
             epochs=self.epochs,
             batch_size=self.batch_size,
             device=self.device,
-            verbose=self.verbose
+            verbose=self.verbose,
+            l2scale=self.l2scale,
+            loss_factor=self.loss_factor,
+            latent_dim=self.latent_dim,
+            embedding_dim=self.embedding_dim,
+            nhead=self.nhead,
+            dim_feedforward=self.dim_feedforward,
+            dropout=self.dropout
         )
 
         print(f"Saving model to {save_dir}")
@@ -1204,7 +1036,7 @@ class CTTVAEGenerator:
         model.fit(df, discrete_columns=discrete_cols, cond_strategy='specific_column', condition_column='Exited', save_path=save_dir)
 
         self.model = model
-        self.training_history.append({"final_loss": None})
+        self.training_history = model.loss_values
 
     def _load_model(self, cfg):
         model_path = os.path.join(

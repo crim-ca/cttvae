@@ -50,6 +50,7 @@ dependencies:
   - tomli-w==0.4.0
   - tomli==1.2.2
   - rtdl==0.0.9
+  - optuna
   # - category-encoders==2.3.0 # does not exist --> TODO: check how to install
   # - dython==0.5.1 # does not exist --> TODO: check how to install
   # - icecream==2.1.2 # does not exist --> TODO: check how to install

@@ -15,6 +15,10 @@ from torch.optim import Adam
 import torch.nn.functional as F
 from torch.optim.lr_scheduler import ReduceLROnPlateau
 
+from sklearn.decomposition import PCA
+import plotly.express as px
+import plotly.graph_objects as go
+
 from torch.autograd import Variable
 from src.syngen.ttvae.util import DataTransformer, reparameterize, _loss_function_MMD,z_gen # src.syngen.ttvae.
 # from ttvae.base import BaseSynthesizer, random_state
@@ -94,6 +98,9 @@ class TTVAE():
         self.epochs = epochs
         self._device = torch.device(device)
 
+        self.loss_values = None
+        self.latent_space = None
+
     
     def save(self, save_path: str):
         """Save the TTVAE model to the given path."""
@@ -101,8 +108,36 @@ class TTVAE():
         torch.save(self, save_path)
 
 
+    def visualize_latent_space(self, train_data, condition_column):
+        """Visualize the latent space using PCA."""
+        transformed_data = self.transformer.transform(train_data).astype('float32')
+        tensor_data = torch.from_numpy(transformed_data).to(self._device)
+
+        self.encoder.eval()
+        with torch.no_grad():
+            mean, std, logvar, enc_output = self.encoder(tensor_data)
+            latent = mean.cpu().numpy()
+
+        pca = PCA(n_components=2)
+        projected = pca.fit_transform(latent)
+
+        df_plot = pd.DataFrame(projected, columns=['PC1', 'PC2'])
+        df_plot[f'{condition_column}'] = train_data[f'{condition_column}'].values
+
+        fig = px.scatter(
+            df_plot, x='PC1', y='PC2', color=df_plot[f'{condition_column}'].astype(str),
+            title='Latent Space (PCA) - TTVAE',
+            opacity=0.7,
+            labels={'color': f'{condition_column}'}
+        )
+
+        fig.update_layout(legend_title_text=f'{condition_column}')
+        return fig
+
+
     # @random_state
-    def fit(self, train_data, discrete_columns=(),save_path=''):
+    def fit(self, train_data, discrete_columns=(), save_path=''):
+        self.train_data_copy = train_data.copy()
         self.transformer = DataTransformer()
         self.transformer.fit(train_data, discrete_columns)
         self.train_data = self.transformer.transform(train_data).astype('float32')
@@ -125,6 +160,8 @@ class TTVAE():
         best_loss = float('inf')
         patience = 0
         start_time = time.time()
+
+        self.loss_values = pd.DataFrame(columns=['Epoch', 'Loss'])
 
         for epoch in range(self.epochs):
         
@@ -157,12 +194,17 @@ class TTVAE():
             if curr_loss < best_loss:
               best_loss = loss.item()
               patience = 0
-              # torch.save(self, save_path+'/model.pt')
+              torch.save(self, save_path+'/ttvae.pt')
             else:
                 patience += 1
                 if patience == 500:
                     print('Early stopping')
                     break
+            
+            self.loss_values = pd.concat([self.loss_values,
+                                          pd.DataFrame([{'Epoch': epoch + 1, 'Loss': curr_loss}])],
+                                         ignore_index=True)
+        self.latent_space = self.visualize_latent_space(self.train_data_copy, 'Exited')
 
                         
     # @random_state
@@ -175,7 +217,7 @@ class TTVAE():
             mean, std, logvar, enc_embed= self.encoder(torch.Tensor(self.train_data).to(self._device))
 
         embeddings = torch.normal(mean=mean, std=std).cpu().detach().numpy()
-        synthetic_embeddings=z_gen(embeddings,n_to_sample=n_samples,metric='minkowski',interpolation_method='SMOTE')
+        synthetic_embeddings=z_gen(embeddings,n_to_sample=n_samples,metric='minkowski',interpolation_method='triangle')
         noise = torch.Tensor(synthetic_embeddings).to(self._device)
 
         self.decoder.eval()

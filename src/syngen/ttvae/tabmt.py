@@ -60,7 +60,7 @@ class MaskedTransformer(nn.Module):
             nn.Linear(d_model, vocab_size + 1)
             for vocab_size in field_dims
         ])
-        self.training_history = []
+        self.loss_values = None
         # self.csag = CSAG(input_dim=d_model)
 
 
@@ -124,7 +124,6 @@ def training_step(model, batch, is_minority=None):
     # if total_masked > 0:
     #     loss = loss / total_masked
     return loss
-
 
 
 def generate_batch(model, n, l, temps, fixed_targets=None):

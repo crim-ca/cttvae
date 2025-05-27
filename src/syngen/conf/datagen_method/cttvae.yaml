@@ -4,7 +4,15 @@ model_filename: cttvae.pkl
 
 # TODO: add time etc
 params:
-  epochs: 30
+  epochs: 10
   batch_size: 64
   verbose: True
   sampling_strategy: 'all' # possible values: 'minority', 'not majority', 'all' or '' (which means all 3)
+  l2scale: 1e-5
+  loss_factor: 2
+  latent_dim: 32
+  embedding_dim: 128
+  nhead: 8
+  dim_feedforward: 1028
+  dropout: 0.1
+  triplet_margin: 0.2

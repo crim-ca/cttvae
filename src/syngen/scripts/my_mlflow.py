@@ -124,20 +124,12 @@ def log_tvae_metrics(datagen_method, save_path):
 
 
 def log_transformer_metrics(datagen_method, save_path):
-    history = datagen_method.model.training_history
-
-    # Convert training history to DataFrame
-    loss_df = pd.DataFrame({
-        "Epoch": list(range(1, len(history) + 1)),
-        "Loss": history, #["epoch_loss"],
-        # "Loss_Categorical": history["epoch_loss_cat"],
-        # "Loss_Numerical": history["epoch_loss_num"]
-    })
+    loss_df = datagen_method.model.loss_values
 
     # Save CSV
     loss_csv_path = os.path.join(save_path, "training_loss.csv")
     loss_df.to_csv(loss_csv_path, index=False)
-    log_artifact_with_info(loss_csv_path, "Transformer training metrics")
+    log_artifact_with_info(loss_csv_path, f"Training metrics dataframe")
 
     # Log metrics to MLflow per epoch
     for _, row in loss_df.iterrows():
@@ -154,7 +146,7 @@ def log_transformer_metrics(datagen_method, save_path):
 
     plt.xlabel("Epoch")
     plt.ylabel("Loss")
-    plt.title("Transformer Training Losses")
+    plt.title("Training Loss per Epoch")
     plt.legend()
     plt.grid(True)
     plt.tight_layout()
@@ -162,8 +154,19 @@ def log_transformer_metrics(datagen_method, save_path):
     # Save plot
     loss_plot_path = os.path.join(save_path, "loss_plot.png")
     plt.savefig(loss_plot_path)
-    log_artifact_with_info(loss_plot_path, "Transformer training plot")
+    log_artifact_with_info(loss_plot_path, "Training plots")
     plt.close()
+
+    # get latent space (if applicable)
+    if hasattr(datagen_method.model, "latent_space"):
+        _log.info(f"Saving PCA visualization...")
+        # Save plot
+        pca_plot_path = os.path.join(save_path, "pca_plot.png")
+        # fig = datagen_method.model.visualize_latent_space(datagen_method.train_data, datagen_method.condition_column)
+        fig = datagen_method.model.latent_space
+        fig.write_image(pca_plot_path)
+        _log.info(f"PCA visualization saved to {pca_plot_path}")
+        log_artifact_with_info(pca_plot_path, "Latent space visualization with PCA")
 
 
 def log_training_experiment(cfg:Config, datagen_method):
@@ -218,7 +221,7 @@ def log_training_experiment(cfg:Config, datagen_method):
             log_gan_metrics(datagen_method, model_dir)
         elif cfg.datagen_method.name == "tvae":
             log_tvae_metrics(datagen_method, model_dir)
-        elif cfg.datagen_method.name == "tabmt":
+        else:
             log_transformer_metrics(datagen_method, model_dir)
 
         return run.info.run_id
@@ -226,7 +229,7 @@ def log_training_experiment(cfg:Config, datagen_method):
 
 # ------------------ EVALUATION EXPERIMENT ------------------ #
 
-def log_eval_experiment(cfg:Config, mle_results, avg_wd, avg_jsd, avg_wd_jsd, avg_kst, avg_tvd, avg_kst_tvd, density_err_per_class_path, 
+def log_eval_experiment(cfg:Config, mle_results, dcr_metrics, avg_wd, avg_jsd, avg_wd_jsd, avg_kst, avg_tvd, avg_kst_tvd, density_err_per_class_path, 
                         corr_results, matrix_path, ft_distr_path, ft_distr_paths_per_class, training_run_id=None):
     sampling = cfg.datagen_method.params.sampling_strategy
     experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_{sampling}_seed{cfg.seed}_eval"
@@ -279,6 +282,14 @@ def log_eval_experiment(cfg:Config, mle_results, avg_wd, avg_jsd, avg_wd_jsd, av
         "Avg_TVD": avg_tvd,
         "Avg_KST/TVD": avg_kst_tvd,
         "Pearson_Pairwise_Correlation_Score": corr_results,
+
+        "DCR_Real_vs_Fake": dcr_metrics["DCR_RF"],
+        "DCR_Real_vs_Real": dcr_metrics["DCR_RR"],
+        "DCR_Fake_vs_Fake": dcr_metrics["DCR_FF"],
+        "NNDR_Real_vs_Fake": dcr_metrics["NNDR_RF"],
+        "NNDR_Real_vs_Real": dcr_metrics["NNDR_RR"],
+        "NNDR_Fake_vs_Fake": dcr_metrics["NNDR_FF"],
+
         # "Alpha-Precision": 0.0,
         # "Beta-Recall": 0.0,
     }
@@ -294,7 +305,7 @@ def log_eval_experiment(cfg:Config, mle_results, avg_wd, avg_jsd, avg_wd_jsd, av
         log_csv(cfg.paths.processed_data_dir, cfg.dataset.splits.test.path, "Original test data")
 
         # log synthetic dataset
-        log_csv(f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/", cfg.dataset.synthetic_path,
+        log_csv(f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/{cfg.datagen_method.params.sampling_strategy}/", cfg.dataset.synthetic_path,
                     f"Synthetic data produced by '{cfg.datagen_method.name}'")
 
         # log plots
@@ -308,6 +319,14 @@ def log_eval_experiment(cfg:Config, mle_results, avg_wd, avg_jsd, avg_wd_jsd, av
         
         # log the density error results per class
         log_csv(density_err_per_class_path, "density_error_per_class.csv", f"Density error results per class for '{cfg.datagen_method.name}'")
+
+        # Create and log DCR/NNDR table
+        dcr_df = pd.DataFrame([dcr_metrics])
+        dcr_csv_path = os.path.join(cfg.paths.results_dir, cfg.datagen_method.name, cfg.dataset.name, cfg.datagen_method.params.sampling_strategy, "dcr_nndr_metrics.csv")
+        os.makedirs(os.path.dirname(dcr_csv_path), exist_ok=True)
+        dcr_df.to_csv(dcr_csv_path, index=False)
+
+        log_csv(os.path.dirname(dcr_csv_path), "dcr_nndr_metrics.csv", "Distance and Privacy Metrics (DCR & NNDR)")
 
         # log the rest of the metrics
         mlflow.log_metrics(metrics)
