@@ -12,6 +12,21 @@ import pickle
 _log = logging.getLogger(__name__)
 
 
+def split_dataset(df: pd.DataFrame, target_column, test_size=0.2, random_state=42) -> Tuple[pd.DataFrame, pd.DataFrame]:
+    X = df.drop(columns=[target_column])
+    y = df[target_column]
+
+    # splitting while preserving the same class proportions
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=test_size, stratify=y, random_state=random_state
+    )
+
+    # Merge back features and labels for both subsets
+    train_data = pd.concat([X_train, y_train], axis=1)
+    test_data = pd.concat([X_test, y_test], axis=1)
+    return train_data, test_data
+
+
 def transform(df: pd.DataFrame, cfg: Config) -> pd.DataFrame:
     X = df.drop(columns=[cfg.dataset.target_column])
     y = df[cfg.dataset.target_column]

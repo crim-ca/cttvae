@@ -4,8 +4,8 @@ model_filename: ctgan.pkl
 
 # TODO: add time etc
 params:
-  epochs: 300
-  batch_size: 500
+  epochs: 20
+  batch_size: 64
   pac: 1
   verbose: True
   sampling_strategy: 'all' # possible values: 'minority', 'not majority', 'all' or '' (which means all 3)

@@ -7,6 +7,7 @@ import logging
 from .my_mlflow import log_training_experiment
 from sklearn.model_selection import train_test_split
 from src.syngen.scripts.datagen_methods import *
+from src.syngen.scripts.utils import save_synthetic_data
 
 
 _log = logging.getLogger(__name__)
@@ -18,18 +19,20 @@ def instantiate_datagen_method(name, params):
         return RandomOverSampling(**params)
     elif name == "smote":
         return Smote(**params)
+    elif name == "smoteenc":
+        return SmoteENC(**params)
     elif name == "ctgan":
         return CTGANGenerator(**params)
     elif name == "tvae":
         return TVAEGenerator(**params)
     elif name == "copulagan":
         return CopulaGANGenerator(**params)
-    elif name == "tabmt":
-        return TabMTGenerator(**params)
+    # elif name == "tabmt":
+    #     return TabMTGenerator(**params)
     elif name == "ttvae":
         return TTVAEGenerator(**params)
-    elif name == "ttvae_csag":
-        return TTVAECSAGGenerator(**params)
+    # elif name == "ttvae_csag":
+    #     return TTVAECSAGGenerator(**params)
     elif name == "ttvae_tbs":
         return TTVAETBSGenerator(**params)
     elif name == "cttvae":
@@ -74,11 +77,22 @@ def optuna_objective_for_generator(trial, cfg: Config, train_data: pd.DataFrame,
     else:
         raise ValueError(f"Optuna tuning not supported for: {method_name}")
 
-    gen = instantiate_datagen_method(name=method_name, params=params)
-    gen.fit(cfg, train_data)
+    datagen_method = instantiate_datagen_method(name=method_name, params=params)
+
+    # Train model (if applicable)
+    if hasattr(datagen_method, "fit"):
+        model_path = os.path.join(
+            cfg.paths.datagen_methods_dir,
+            f"{cfg.datagen_method.name}/{cfg.dataset.name}/finetuning/",
+            f"{cfg.datagen_method.model_filename}_trial_{trial}.pt"
+        )
+        os.makedirs(os.path.dirname(model_path), exist_ok=True)
+        _log.info(f"Trial {trial}: Training '{cfg.datagen_method.name}' model...")
+        datagen_method.fit(train_data, categorical_columns=cfg.dataset.categorical_columns, save_path=model_path)
+        _log.info(f"'{cfg.datagen_method.name}' model trained. Trial {trial} finished.")
 
     # Evaluate generation quality (or just proxy on training speed for now)
-    return gen.model.training_time if hasattr(gen, "model") and hasattr(gen.model, "training_time") else 0.0
+    return datagen_method.model.training_time if hasattr(datagen_method, "model") and hasattr(datagen_method.model, "training_time") else 0.0
 
 
 # @hydra.main(version_base=None, config_path='../conf', config_name="datagen")
@@ -109,19 +123,20 @@ def run_training(cfg:Config) -> None:
     datagen_method = instantiate_datagen_method(name=cfg.datagen_method.name, params=best_params)
     _log.info(f"Generator method '{cfg.datagen_method.name}' instantiated.")
 
+    # Create model save path
+    model_path = ''
+
     # Train model (if applicable)
     if hasattr(datagen_method, "fit"):
+        # Create model save path
+        model_path = os.path.join(
+                cfg.paths.datagen_methods_dir,
+                f"{cfg.datagen_method.name}/{cfg.dataset.name}",
+                cfg.datagen_method.model_filename
+            )
         _log.info(f"Training '{cfg.datagen_method.name}' model...")
-        datagen_method.fit(cfg, train_data)
+        datagen_method.fit(train_data, categorical_columns=cfg.dataset.categorical_columns, save_path=model_path)
         _log.info(f"'{cfg.datagen_method.name}' model trained.")
-
-        # Create model save directory
-        if hasattr(cfg.datagen_method, "sampling_strategy"):
-            sampling_strategy = cfg.datagen_method.sampling_strategy
-        else:
-            sampling_strategy = cfg.datagen_method.params.sampling_strategy
-        model_save_dir = os.path.join(cfg.paths.datagen_methods_dir, cfg.datagen_method.name, sampling_strategy)
-        os.makedirs(model_save_dir, exist_ok=True)
 
         if (cfg.mlflow):
             # Log training experiment
@@ -129,10 +144,37 @@ def run_training(cfg:Config) -> None:
             _log.info(f"{cfg.datagen_method.name} training metrics saved to MLflow server.")
 
 
-    # Generate synthetic data
+    # Load pre-trained model
+    if hasattr(datagen_method, "load_model"):
+        _log.info(f"Loading pre-trained model for '{cfg.datagen_method.name}'...")
+        datagen_method.load_model(model_path)
+        
+    # Generate and save synthetic data
+    conditional_column = cfg.dataset.conditional_column
+    sampling_strategy = cfg.datagen_method.params.sampling_strategy
+    n_to_generate = cfg.sampling.n_to_generate
+
+    if conditional_column is None and sampling_strategy != "all":
+        conditional_column = cfg.dataset.target_column
+        _log.warning(f"No conditional column specified for '{sampling_strategy}' sampling strategy. Generating minority class samples by default.")
+
     _log.info(f"Generating synthetic data using '{cfg.datagen_method.name}' method...")
-    synthetic_data = datagen_method.generate(cfg, train_data)
+    synthetic_data = datagen_method.generate(train_data=train_data,
+                                             conditional_column=conditional_column,
+                                             sampling_strategy=sampling_strategy,
+                                             n_to_generate=n_to_generate)
+
     _log.info(f"'{cfg.datagen_method.name}' synthetic data generated.")
+    _log.info("Original distribution:")
+    _log.info(train_data.iloc[:,-1:].value_counts(normalize=True))
+
+    _log.info("Synthetic distribution:")
+    _log.info(synthetic_data.iloc[:,-1:].value_counts(normalize=True))
+    
+    out_dir = os.path.join(cfg.paths.synth_data_dir, cfg.datagen_method.name, cfg.datagen_method.params.sampling_strategy)
+    os.makedirs(out_dir, exist_ok=True)
+    file_name = cfg.dataset.synthetic_path
+    save_synthetic_data(synthetic_data, output_dir=out_dir, file_name=file_name)
 
     return training_run_id
 

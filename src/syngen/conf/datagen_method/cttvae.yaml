@@ -1,6 +1,6 @@
 name: cttvae
 
-model_filename: cttvae.pkl
+model_filename: cttvae.pt
 
 # TODO: add time etc
 params:

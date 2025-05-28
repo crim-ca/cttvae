@@ -194,7 +194,7 @@ class TTVAE():
             if curr_loss < best_loss:
               best_loss = loss.item()
               patience = 0
-              torch.save(self, save_path+'/ttvae.pt')
+              torch.save(self, save_path) # torch.save(self, save_path+'/ttvae.pt')
             else:
                 patience += 1
                 if patience == 500:
@@ -204,7 +204,7 @@ class TTVAE():
             self.loss_values = pd.concat([self.loss_values,
                                           pd.DataFrame([{'Epoch': epoch + 1, 'Loss': curr_loss}])],
                                          ignore_index=True)
-        self.latent_space = self.visualize_latent_space(self.train_data_copy, 'Exited')
+        self.latent_space = self.visualize_latent_space(self.train_data_copy, discrete_columns[-1])
 
                         
     # @random_state

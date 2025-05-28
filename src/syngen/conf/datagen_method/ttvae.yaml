@@ -1,13 +1,13 @@
 name: ttvae
 
-model_filename: ttvae.pkl
+model_filename: ttvae.pt
 
 # TODO: add time etc
 params:
   epochs: 10
   batch_size: 64
   verbose: True
-  sampling_strategy: 'all' # possible values: 'minority', 'not majority', 'all' or '' (which means all 3)
+  sampling_strategy: 'minority' # possible values: 'minority', 'not majority', 'all' or '' (which means all 3)
   l2scale: 1e-5
   loss_factor: 2
   latent_dim: 32

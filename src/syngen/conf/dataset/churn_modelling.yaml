@@ -5,6 +5,9 @@ numerical_columns: ['CreditScore', 'Age', 'Tenure', 'Balance', 'NumOfProducts', 
 categorical_columns: ['Geography', 'Gender', 'HasCrCard', 'IsActiveMember']
 original_order: ['CreditScore', 'Geography', 'Gender', 'Age', 'Tenure', 'Balance', 'NumOfProducts', 'HasCrCard', 'IsActiveMember', 'EstimatedSalary', 'Exited']
 
+conditional_column: "Exited"
+conditional_value: 1
+
 splits:
   train:
     path: train_churn_modelling.csv

@@ -219,7 +219,7 @@ class CTTVAE():
             if curr_loss < best_loss:
                 best_loss = loss.item()
                 patience = 0
-                torch.save(self, save_path+'/model.pt')
+                torch.save(self, save_path) # torch.save(self, save_path+'/model.pt')
             else:
                 patience += 1
                 if patience == 500:
