@@ -360,6 +360,14 @@ class CTABGANSynthesizer:
         self.epochs = epochs
         self.device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
 
+        self.history = {
+        'g_loss': [],
+        'd_loss': [],
+        'info_loss': [],
+        'classifier_fake_loss': [],
+        'classifier_real_loss': []
+    }
+
     def fit(self, train_data=pd.DataFrame, categorical=[], mixed={}, general=[], non_categorical=[], type={}):
 
         problem_type = None
@@ -422,6 +430,9 @@ class CTABGANSynthesizer:
         
         steps_per_epoch = max(1, len(train_data) // self.batch_size)
         for i in tqdm(range(self.epochs)):
+            g_losses, d_losses, info_losses = [], [], []
+            clf_fake_losses, clf_real_losses = [], []
+
             for id_ in range(steps_per_epoch):
 				
                 
@@ -465,6 +476,8 @@ class CTABGANSynthesizer:
                     
                     d_fake = torch.mean(d_fake)
 
+                    d_losses.append((d_real + d_fake).item())
+
                     d_fake.backward() 
                     
                     pen = calc_gradient_penalty_slerp(discriminator, real_cat, fake_cat,  self.Dtransformer , self.device)
@@ -501,6 +514,10 @@ class CTABGANSynthesizer:
 
                 g = -torch.mean(y_fake) + cross_entropy
                 g.backward(retain_graph=True)
+
+                g_losses.append(g.item())
+                info_losses.append(loss_info.item() if 'loss_info' in locals() else 0)
+
                 loss_mean = torch.norm(torch.mean(info_fake.view(self.batch_size,-1), dim=0) - torch.mean(info_real.view(self.batch_size,-1), dim=0), 1)
                 loss_std = torch.norm(torch.std(info_fake.view(self.batch_size,-1), dim=0) - torch.std(info_real.view(self.batch_size,-1), dim=0), 1)
                 loss_info = loss_mean + loss_std 
@@ -537,6 +554,9 @@ class CTABGANSynthesizer:
                     loss_cc = c_loss(real_pre, real_label)
                     loss_cg = c_loss(fake_pre, fake_label)
 
+                    clf_fake_losses.append(loss_cg.item())
+                    clf_real_losses.append(loss_cc.item())
+
                     optimizerG.zero_grad()
                     loss_cg.backward()
                     optimizerG.step()
@@ -544,13 +564,18 @@ class CTABGANSynthesizer:
                     optimizerC.zero_grad()
                     loss_cc.backward()
                     optimizerC.step()
+
+            self.history['g_loss'].append(np.mean(g_losses))
+            self.history['d_loss'].append(np.mean(d_losses))
+            self.history['info_loss'].append(np.mean(info_losses))
+            self.history['classifier_fake_loss'].append(np.mean(clf_fake_losses) if clf_fake_losses else 0)
+            self.history['classifier_real_loss'].append(np.mean(clf_real_losses) if clf_real_losses else 0)
                                 
             epoch += 1
 
-            
-   
+
     def sample(self, n):
-        
+
         self.generator.eval()
 
         output_info = self.transformer.output_info

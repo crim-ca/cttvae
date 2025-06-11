@@ -6,6 +6,7 @@ import re
 import logging
 from omegaconf import OmegaConf
 from omegaconf import DictConfig as Config
+import plotly.express as px
 
 
 _log = logging.getLogger(__name__)
@@ -123,6 +124,29 @@ def log_tvae_metrics(datagen_method, save_path):
     plt.close()
 
 
+def log_ctabgan_metrics(datagen_method, save_path):
+    loss_df = datagen_method.get_training_history()
+
+    loss_csv_path = os.path.join(save_path, "training_loss.csv")
+    loss_df.to_csv(loss_csv_path, index=False)
+    log_artifact_with_info(loss_csv_path, "CTABGAN training loss (CSV)")
+
+    for epoch, row in loss_df.iterrows():
+        mlflow.log_metric("generator_loss", row["g_loss"], step=epoch)
+        mlflow.log_metric("discriminator_loss", row["d_loss"], step=epoch)
+        mlflow.log_metric("info_loss", row["info_loss"], step=epoch)
+        mlflow.log_metric("classifier_fake_loss", row["classifier_fake_loss"], step=epoch)
+        mlflow.log_metric("classifier_real_loss", row["classifier_real_loss"], step=epoch)
+
+    fig = px.line(loss_df, x=loss_df.index, y=["g_loss", "d_loss", "info_loss"],
+                  labels={"value": "Loss", "index": "Epoch"},
+                  title="CTABGAN Training Losses")
+
+    loss_plot_path = os.path.join(save_path, "loss_plot.png")
+    fig.write_image(loss_plot_path)
+    log_artifact_with_info(loss_plot_path, "CTABGAN training loss plot")
+
+
 def log_transformer_metrics(datagen_method, save_path):
     loss_df = datagen_method.model.loss_values
 
@@ -173,7 +197,10 @@ def log_training_experiment(cfg:Config, datagen_method):
     """
     Logs for data generation methods training.
     """
-    experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_seed{cfg.seed}_train"
+    if cfg.official:
+        experiment_name = f"OFFICIAL_{cfg.datagen_method.name}_{cfg.dataset.name}_seed{cfg.seed}_train"
+    else:
+        experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_seed{cfg.seed}_train"
 
     # Get the next available version number
     next_version = get_next_version_number(experiment_name)
@@ -181,19 +208,21 @@ def log_training_experiment(cfg:Config, datagen_method):
 
     mlflow.set_experiment(experiment_name)
 
-    with mlflow.start_run(run_name=run_name) as run:
+    with mlflow.start_run(run_name=run_name, nested=True) as run:
         # Log parameters
         # if cfg.datagen_method.name != "tabddpm":
         mlflow.log_params({
             "dataset_name": cfg.dataset.name,
             "generation_method": cfg.datagen_method.name,
             "seed": cfg.seed,
+            "training_time": datagen_method.train_time if hasattr(datagen_method, "train_time") else None,
+            "generation_time": datagen_method.gen_time if hasattr(datagen_method, "gen_time") else None,
             # **datagen_method.model.get_parameters(),
             **cfg.datagen_method.params
         })
         model_dir = os.path.join(cfg.paths.datagen_methods_dir, f"{cfg.datagen_method.name}/{cfg.dataset.name}")
         os.makedirs(model_dir, exist_ok=True)
-        model_path = os.path.join(model_dir, f"{cfg.datagen_method.name}.pkl")
+        model_path = os.path.join(model_dir, f"{cfg.datagen_method.model_filename}")
         if hasattr(datagen_method.model, "save"):
             datagen_method.model.save(model_path)
         else:
@@ -221,6 +250,8 @@ def log_training_experiment(cfg:Config, datagen_method):
             log_gan_metrics(datagen_method, model_dir)
         elif cfg.datagen_method.name == "tvae":
             log_tvae_metrics(datagen_method, model_dir)
+        elif cfg.datagen_method.name == "ctabgan":
+            log_ctabgan_metrics(datagen_method, model_dir)
         else:
             log_transformer_metrics(datagen_method, model_dir)
 
@@ -230,10 +261,14 @@ def log_training_experiment(cfg:Config, datagen_method):
 # ------------------ EVALUATION EXPERIMENT ------------------ #
 
 def log_eval_experiment(cfg:Config, mle_results, dcr_metrics, avg_wd, avg_jsd, avg_wd_jsd, avg_kst, avg_tvd, avg_kst_tvd, density_err_per_class_path, 
-                        corr_results, matrix_path, ft_distr_path, ft_distr_paths_per_class, training_run_id=None):
+                        corr_results, matrix_path, ft_distr_path, ft_distr_paths_per_class, training_run_id=None, gen_time=None):
     sampling = cfg.datagen_method.params.sampling_strategy
-    experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_{sampling}_seed{cfg.seed}_eval"
-    # experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_seed{cfg.seed}_eval"
+
+    if cfg.official:
+        experiment_name = f"OFFICIAL_{cfg.datagen_method.name}_{cfg.dataset.name}_{sampling}_seed{cfg.seed}_eval"
+    else:
+        experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_{sampling}_seed{cfg.seed}_eval"
+    
     next_version = get_next_version_number(experiment_name)
     run_name = f"experiment_{cfg.sampling.method}_version_{next_version}"
 
@@ -295,7 +330,16 @@ def log_eval_experiment(cfg:Config, mle_results, dcr_metrics, avg_wd, avg_jsd, a
     }
 
 
-    with mlflow.start_run(experiment_id=experiment_id, run_name=run_name):
+    with mlflow.start_run(experiment_id=experiment_id, run_name=run_name, nested=True):
+
+        # Log parameters
+        mlflow.log_params({
+            "dataset_name": cfg.dataset.name,
+            "generation_method": cfg.datagen_method.name,
+            "sampling_strategy": sampling,
+            "seed": cfg.seed,
+            "generation_time": gen_time,
+        })
 
         if training_run_id:
             mlflow.set_tag("training_run_id", training_run_id)

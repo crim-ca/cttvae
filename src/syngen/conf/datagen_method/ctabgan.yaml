@@ -1,0 +1,21 @@
+name: ctabgan
+
+model_filename: ctabgan.pkl
+
+# TODO: add time etc
+params:
+  epochs: 5
+  batch_size: 128
+  categorical_columns: ${dataset.categorical_columns}
+  log_columns: []
+  mixed_columns: {}
+  general_columns: []
+  non_categorical_columns: ${dataset.numerical_columns}
+  integer_columns: []
+  problem_type: ${dataset.problem_type}
+  class_dim: [256, 256, 256, 256]
+  random_dim: 100
+  num_channels: 64
+  l2scale: 1e-5
+  lr: 2e-4
+  sampling_strategy: 'all'  # possible values: 'minority', 'not majority', 'all' or '' (which means all 3)

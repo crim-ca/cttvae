@@ -8,6 +8,8 @@ original_order: ['CreditScore', 'Geography', 'Gender', 'Age', 'Tenure', 'Balance
 conditional_column: "Exited"
 conditional_value: 1
 
+problem_type: {"Classification": "Exited"}
+
 splits:
   train:
     path: train_churn_modelling.csv

@@ -23,6 +23,8 @@ def instantiate_datagen_method(name, params):
         return SmoteENC(**params)
     elif name == "ctgan":
         return CTGANGenerator(**params)
+    elif name == "ctabgan":
+        return CTABGANGenerator(**params)
     elif name == "tvae":
         return TVAEGenerator(**params)
     elif name == "copulagan":
@@ -37,43 +39,55 @@ def instantiate_datagen_method(name, params):
         return TTVAETBSGenerator(**params)
     elif name == "cttvae":
         return CTTVAEGenerator(**params)
+    elif name == "cttvae_tbs":
+        return CTTVAETBSGenerator(**params)
     else:
         raise ValueError(f"Unknown generator method: {name}")
     
 
 def optuna_objective_for_generator(trial, cfg: Config, train_data: pd.DataFrame, method_name: str):
-    params = {}
+    params = dict(cfg.datagen_method.params)
+    params["sampling_strategy"] = cfg.datagen_method.params.sampling_strategy
 
     if method_name in ["ctgan", "copulagan"]:
-        params["epochs"] = trial.suggest_categorical("epochs", 10, 50, 100, 300)
-        params["batch_size"] = trial.suggest_categorical("batch_size", [64, 128, 256, 500])
-        params["pac"] = trial.suggest_categorical("pac", [1, 2, 5, 10])
+        valid_combinations = [(p, bs) for p in [1, 5, 10] for bs in [64, 128, 256, 500] if bs % p == 0]
+        pac_batch = trial.suggest_categorical("pac_batch_size", valid_combinations)
+        params["pac"] = pac_batch[0]
+        params["batch_size"] = pac_batch[1]
+        params["epochs"] = trial.suggest_int("epochs", 50, 150, step=50)
+        params.pop("pac_batch_size", None)
     elif method_name in ["tvae"]:
-        params["epochs"] = trial.suggest_categorical("epochs", 10, 50, 100, 300)
-        params["batch_size"] = trial.suggest_categorical("batch_size", [64, 128, 256, 500])
+        params["epochs"] = trial.suggest_categorical("epochs", [10, 50, 100, 150])
+        params["batch_size"] = trial.suggest_categorical("batch_size", [64, 128, 256, 512])
     elif method_name in ["ttvae", "ttvae_csag", "ttvae_tbs"]:
-        params["epochs"] = trial.suggest_categorical("epochs", 10, 50, 100, 300)
+        params["epochs"] = trial.suggest_categorical("epochs", [10, 50, 100, 150])
         params["batch_size"] = trial.suggest_categorical("batch_size", [32, 64, 128])
         params["latent_dim"] = trial.suggest_categorical("latent_dim", [16, 32, 64])
-        params["embedding_dim"] = trial.suggest_categorical("embedding_dim", [64, 128, 256])
-        params["nhead"] = trial.suggest_categorical("nhead", [4, 6, 8])
+        valid_embed_nhead = [(64, 4), (128, 4), (128, 8), (256, 8)]
+        embedding_dim, nhead = trial.suggest_categorical("embed_nhead", valid_embed_nhead)
+        params["embedding_dim"] = embedding_dim
+        params["nhead"] = nhead
+        params.pop("embed_nhead", None)
         params["dim_feedforward"] = trial.suggest_categorical("dim_feedforward", [512, 1024, 2048])
         params["dropout"] = trial.suggest_float("dropout", 0.0, 0.3)
     elif method_name in ["cttvae", "cttvae_csag", "cttvae_tbs"]:
-        params["epochs"] = trial.suggest_categorical("epochs", 10, 50, 100, 300)
+        params["epochs"] = trial.suggest_categorical("epochs", [10, 50, 100, 150])
         params["batch_size"] = trial.suggest_categorical("batch_size", [32, 64, 128])
         params["latent_dim"] = trial.suggest_categorical("latent_dim", [16, 32, 64])
-        params["embedding_dim"] = trial.suggest_categorical("embedding_dim", [64, 128, 256])
-        params["nhead"] = trial.suggest_categorical("nhead", [4, 6, 8])
+        valid_embed_nhead = [(64, 4), (128, 4), (128, 8), (256, 8)]
+        embedding_dim, nhead = trial.suggest_categorical("embed_nhead", valid_embed_nhead)
+        params["embedding_dim"] = embedding_dim
+        params["nhead"] = nhead
+        params.pop("embed_nhead", None)
         params["dim_feedforward"] = trial.suggest_categorical("dim_feedforward", [512, 1024, 2048])
         params["dropout"] = trial.suggest_float("dropout", 0.0, 0.3)
-        params["triplet_margin"] = trial.suggest_float("triplet_margin", 0.1, 0.2, 0.5, 1.0)
+        params["triplet_margin"] = trial.suggest_float("triplet_margin", 0.1, 1.0)
     elif method_name == "tabmt":
-        params["epochs"] = trial.suggest_categorical("epochs", 10, 50, 100, 300)
+        params["epochs"] = trial.suggest_categorical("epochs", [10, 50, 100, 150])
         params["batch_size"] = trial.suggest_categorical("batch_size", [32, 64, 128])
         params["d_model"] = trial.suggest_categorical("d_model", [64, 128, 256])
         params["nhead"] = trial.suggest_categorical("nhead", [4, 6, 8])
-        params["num_layers"] = trial.suggest_int("num_layers", 1, 4, 6)
+        params["num_layers"] = trial.suggest_int("num_layers", [1, 4, 6])
     else:
         raise ValueError(f"Optuna tuning not supported for: {method_name}")
 
@@ -88,11 +102,11 @@ def optuna_objective_for_generator(trial, cfg: Config, train_data: pd.DataFrame,
         )
         os.makedirs(os.path.dirname(model_path), exist_ok=True)
         _log.info(f"Trial {trial}: Training '{cfg.datagen_method.name}' model...")
-        datagen_method.fit(train_data, categorical_columns=cfg.dataset.categorical_columns, save_path=model_path)
+        datagen_method.fit(train_data, categorical_columns=cfg.dataset.categorical_columns, conditional_column=cfg.dataset.conditional_column, save_path=model_path)
         _log.info(f"'{cfg.datagen_method.name}' model trained. Trial {trial} finished.")
 
-    # Evaluate generation quality (or just proxy on training speed for now)
-    return datagen_method.model.training_time if hasattr(datagen_method, "model") and hasattr(datagen_method.model, "training_time") else 0.0
+    trial.set_user_attr("full_params", params)
+    return datagen_method.final_loss if hasattr(datagen_method, "final_loss") else 0.0
 
 
 # @hydra.main(version_base=None, config_path='../conf', config_name="datagen")
@@ -108,17 +122,24 @@ def run_training(cfg:Config) -> None:
     train_data.to_csv(os.path.join(cfg.paths.processed_data_dir, cfg.dataset.splits.train.path), index=False)
     test_data.to_csv(os.path.join(cfg.paths.processed_data_dir, cfg.dataset.splits.test.path), index=False)
 
-    optuna_supported = ["ctgan", "tvae", "copulagan", "tabmt", "ttvae", "ttvae_csag", "ttvae_tbs", "cttvae"]
+    optuna_supported = cfg.optuna_supported_datagen_methods
 
     if cfg.datagen_method.name in optuna_supported and cfg.optimize:
         _log.info(f"Running Optuna optimization for '{cfg.datagen_method.name}'...")
-        study = optuna.create_study(direction="minimize")  # or "maximize" depending on your metric
+        study = optuna.create_study(direction="minimize")
         study.optimize(lambda trial: optuna_objective_for_generator(trial, cfg, train_data, cfg.datagen_method.name), n_trials=cfg.n_trials)
-        best_params = study.best_trial.params
+        _log.info("Optuna optimization completed.")
+        _log.info(f"Best trial: {study.best_trial.number} with value: {study.best_trial.value}")
+        best_params = study.best_trial.user_attrs["full_params"]
+        cfg.datagen_method.params = best_params
         _log.info(f"Best hyperparameters: {best_params}")
     else:
+        _log.info(f"Skipping Optuna optimization for '{cfg.datagen_method.name}'. Using default hyperparameters.")
         best_params = cfg.datagen_method.params
+        _log.info(f"Using hyperparameters: {cfg.datagen_method.params}")
 
+
+    _log.info(f"Using hyperparameters from Optuna: {best_params}")
     # datagen_method  = instantiate_datagen_method(name=cfg.datagen_method.name, params=cfg.datagen_method.params)
     datagen_method = instantiate_datagen_method(name=cfg.datagen_method.name, params=best_params)
     _log.info(f"Generator method '{cfg.datagen_method.name}' instantiated.")
@@ -135,7 +156,9 @@ def run_training(cfg:Config) -> None:
                 cfg.datagen_method.model_filename
             )
         _log.info(f"Training '{cfg.datagen_method.name}' model...")
-        datagen_method.fit(train_data, categorical_columns=cfg.dataset.categorical_columns, save_path=model_path)
+        start_time_training = time.time()
+        datagen_method.fit(train_data, categorical_columns=cfg.dataset.categorical_columns, conditional_column=cfg.dataset.conditional_column, save_path=model_path)
+        datagen_method.train_time = time.time() - start_time_training
         _log.info(f"'{cfg.datagen_method.name}' model trained.")
 
         if (cfg.mlflow):
@@ -149,34 +172,41 @@ def run_training(cfg:Config) -> None:
         _log.info(f"Loading pre-trained model for '{cfg.datagen_method.name}'...")
         datagen_method.load_model(model_path)
         
-    # Generate and save synthetic data
-    conditional_column = cfg.dataset.conditional_column
-    sampling_strategy = cfg.datagen_method.params.sampling_strategy
-    n_to_generate = cfg.sampling.n_to_generate
+    # Generate and save synthetic data for both 'all' and 'minority'
+    gen_time = {'all': 0, 'minority': 0}
+    for strategy in ["all", "minority"]:
+        cfg.datagen_method.params.sampling_strategy = strategy
 
-    if conditional_column is None and sampling_strategy != "all":
-        conditional_column = cfg.dataset.target_column
-        _log.warning(f"No conditional column specified for '{sampling_strategy}' sampling strategy. Generating minority class samples by default.")
+        conditional_column = cfg.dataset.conditional_column
+        if conditional_column is None and strategy != "all":
+            conditional_column = cfg.dataset.target_column
+            _log.warning(f"No conditional column specified for '{strategy}' sampling strategy. Defaulting to target column '{conditional_column}'.")
 
-    _log.info(f"Generating synthetic data using '{cfg.datagen_method.name}' method...")
-    synthetic_data = datagen_method.generate(train_data=train_data,
-                                             conditional_column=conditional_column,
-                                             sampling_strategy=sampling_strategy,
-                                             n_to_generate=n_to_generate)
+        _log.info(f"Generating synthetic data using '{cfg.datagen_method.name}' with strategy='{strategy}'...")
+        start_time_generation = time.time()
 
-    _log.info(f"'{cfg.datagen_method.name}' synthetic data generated.")
-    _log.info("Original distribution:")
-    _log.info(train_data.iloc[:,-1:].value_counts(normalize=True))
+        synthetic_data = datagen_method.generate(
+            train_data=train_data,
+            conditional_column=conditional_column,
+            sampling_strategy=strategy,
+            n_to_generate=cfg.sampling.n_to_generate
+        )
+        datagen_method.gen_time = time.time() - start_time_generation
+        gen_time[strategy] = datagen_method.gen_time
 
-    _log.info("Synthetic distribution:")
-    _log.info(synthetic_data.iloc[:,-1:].value_counts(normalize=True))
-    
-    out_dir = os.path.join(cfg.paths.synth_data_dir, cfg.datagen_method.name, cfg.datagen_method.params.sampling_strategy)
-    os.makedirs(out_dir, exist_ok=True)
-    file_name = cfg.dataset.synthetic_path
-    save_synthetic_data(synthetic_data, output_dir=out_dir, file_name=file_name)
+        _log.info(f"'{cfg.datagen_method.name}' synthetic data generated with strategy='{strategy}'.")
+        _log.info("Original distribution:")
+        _log.info(train_data[conditional_column].value_counts(normalize=True))
 
-    return training_run_id
+        _log.info(f"Synthetic distribution ({strategy}):")
+        _log.info(synthetic_data[conditional_column].value_counts(normalize=True))
+
+        out_dir = os.path.join(cfg.paths.synth_data_dir, cfg.datagen_method.name, strategy)
+        os.makedirs(out_dir, exist_ok=True)
+        file_name = cfg.dataset.synthetic_path
+        save_synthetic_data(synthetic_data, output_dir=out_dir, file_name=file_name)
+
+    return training_run_id, gen_time
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 name: ttvae_tbs
 
-model_filename: ttvae_tbs.pkl
+model_filename: ttvae_tbs.pt
 
 # TODO: add time etc
 params:
@@ -14,5 +14,6 @@ params:
   nhead: 8
   dim_feedforward: 1028
   dropout: 0.1
-  
-sampling_strategy: 'all' # possible values: 'minority', 'not majority', 'all' or '' (which means all 3)
+  sampling_strategy: 'all' # possible values: 'minority', 'not majority', 'all' or '' (which means all 3)
+  cond_strategy: 'all_categories'
+  conditional_column: ${dataset.target_column}

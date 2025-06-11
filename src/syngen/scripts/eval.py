@@ -469,7 +469,8 @@ def plot_feature_distributions(real_data, synthetic_data, cfg: Config):
     num_cols_per_row = 3
     num_rows = int(np.ceil(total_features / num_cols_per_row))
     
-    fig, axes = plt.subplots(nrows=num_rows, ncols=num_cols_per_row, figsize=(15, num_rows * 2))
+    fig, axes = plt.subplots(nrows=num_rows, ncols=num_cols_per_row, figsize=(15, num_rows * 4))
+    fig.subplots_adjust(hspace=0.6, wspace=0.3)
     axes = axes.flatten()
     
     for i, col in enumerate(num_cols):
@@ -533,7 +534,8 @@ def plot_feature_distributions_per_class(real_data, synthetic_data, cfg: Config)
         cols_per_row = 3
         nrows = int(np.ceil(total_features / cols_per_row))
 
-        fig, axes = plt.subplots(nrows=nrows, ncols=cols_per_row, figsize=(15, nrows * 2))
+        fig, axes = plt.subplots(nrows=nrows, ncols=cols_per_row, figsize=(15, nrows * 4))
+        fig.subplots_adjust(hspace=0.6, wspace=0.3)
         axes = axes.flatten()
 
         for i, col in enumerate(num_cols):
@@ -687,8 +689,11 @@ def compute_dcr_and_nndr(X_real, X_syn, sample_frac=0.15):
     real_scaled = scaler_real.transform(real_sampled)
     synth_scaled = scaler_synth.transform(synth_sampled)
 
+    # Computing pair-wise distances between real and synthetic 
     dist_rf = pairwise_distances(real_scaled, synth_scaled)
+    # Computing pair-wise distances within real 
     dist_rr = pairwise_distances(real_scaled)
+    # Computing pair-wise distances within synthetic
     dist_ff = pairwise_distances(synth_scaled)
 
     dist_rr = dist_rr[~np.eye(dist_rr.shape[0], dtype=bool)].reshape(dist_rr.shape[0], -1)
@@ -790,7 +795,7 @@ def transform_with_preprocessor(cfg: Config, df: pd.DataFrame) -> pd.DataFrame:
 
 
 # @hydra.main(version_base=None, config_path='../conf', config_name="datagen")
-def run_evaluation(cfg: Config, training_run_id = None):
+def run_evaluation(cfg: Config, training_run_id = None, gen_time = None):
     _log.info("Starting run_evaluation process...")
     
     real_data = pd.read_csv(f"{cfg.paths.processed_data_dir}{cfg.dataset.splits.train.path}")
@@ -871,7 +876,8 @@ def run_evaluation(cfg: Config, training_run_id = None):
             matrix_path=matrix_path,
             ft_distr_path=ft_distr_path,
             ft_distr_paths_per_class=ft_distr_paths_per_class,
-            training_run_id=training_run_id
+            training_run_id=training_run_id,
+            gen_time=gen_time
             )
         _log.info(f"Eval metrics saved to MLflow server.")
 

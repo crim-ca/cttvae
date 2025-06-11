@@ -66,7 +66,6 @@ class Decoder_T(nn.Module):
       # Decoder
       # Note: Pass enc_output (memory) to the decoder
       dec_output = self.decoder(z_decoder_input, enc_output)
-
       return self.linear(dec_output), self.sigma
 
 
@@ -102,13 +101,15 @@ class CTTVAE():
         self.epochs = epochs
         self.verbose = verbose
 
-        if not cuda or not torch.cuda.is_available():
-            device = 'cpu'
-        elif isinstance(cuda, str):
-            device = cuda
-        else:
-            device = 'cuda'
-        self._device = torch.device(device)
+        # if not cuda or not torch.cuda.is_available():
+        #     device = 'cpu'
+        # elif isinstance(cuda, str):
+        #     device = cuda
+        # else:
+        #     device = 'cuda'
+        # self._device = torch.device(device)
+        self._device = torch.device(device if cuda and torch.cuda.is_available() else 'cpu')
+        # self._device = torch.device(device)
 
         self.data_sampler = None
         self.loss_values = None
@@ -222,7 +223,7 @@ class CTTVAE():
                 torch.save(self, save_path) # torch.save(self, save_path+'/model.pt')
             else:
                 patience += 1
-                if patience == 500:
+                if patience == 20:
                     print('Early stopping')
                     break
 

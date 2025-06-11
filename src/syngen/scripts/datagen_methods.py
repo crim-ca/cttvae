@@ -14,6 +14,9 @@ from sklearn.preprocessing import LabelEncoder, MinMaxScaler, OneHotEncoder
 from sklearn.compose import ColumnTransformer
 from collections import Counter
 from sdv.single_table import CTGANSynthesizer, TVAESynthesizer, CopulaGANSynthesizer
+from src.syngen.baselines.ctabgan.main import CTABGAN
+from src.syngen.baselines.tabddpm.train import *
+from src.syngen.baselines.tabddpm.sample import *
 from sdv.sampling import Condition
 from sdv.metadata import SingleTableMetadata
 from sklearn.neighbors import NearestNeighbors
@@ -22,11 +25,13 @@ from src.syngen.ttvae.ttvae import TTVAE
 from src.syngen.ttvae.ttvae_csag import TTVAECSAG
 from src.syngen.ttvae.ttvae_tbs import TTVAETBS
 from src.syngen.cttvae.cttvae import CTTVAE
+from src.syngen.cttvae.cttvae_tbs import CTTVAETBS
 from sklearn.preprocessing import LabelEncoder, OneHotEncoder
 from sklearn.cluster import KMeans
 from torch.utils.data import DataLoader, TensorDataset
 from sklearn.model_selection import train_test_split
 from typing import Tuple 
+import time
 
 
 _log = logging.getLogger(__name__)
@@ -52,23 +57,43 @@ class InterpolationMethods(ABC):
     def __init__(self, sampling_strategy='minority', random_state=None):
         self.sampling_strategy = sampling_strategy
         self.random_state = random_state
+        self.train_time = None
+        self.gen_time = None
 
     
     def _fit_preprocessor(self, X):
-        self.categorical_cols = X.select_dtypes(include='object').columns.tolist()
-        self.numerical_cols = X.select_dtypes(exclude='object').columns.tolist()
+        # Detect categorical columns: object dtype or low-cardinality integers
+        self.categorical_cols = [
+            col for col in X.columns
+            if X[col].dtype == 'object' or
+               (pd.api.types.is_integer_dtype(X[col]) and X[col].nunique() <= 10)
+        ]
+        self.numerical_cols = [col for col in X.columns if col not in self.categorical_cols]
 
-        self.preprocessor = ColumnTransformer([
-            ('cat', OneHotEncoder(handle_unknown='ignore'), self.categorical_cols),
-            ('num', 'passthrough', self.numerical_cols)
-        ])
-        return self.preprocessor.fit_transform(X)
+        transformers = []
+        if self.categorical_cols:
+            transformers.append((
+                'cat',
+                OneHotEncoder(handle_unknown='ignore', sparse_output=False),
+                self.categorical_cols
+            ))
+
+        if self.numerical_cols:
+            transformers.append(('num', 'passthrough', self.numerical_cols))
+
+        self.preprocessor = ColumnTransformer(transformers)
+        X_encoded = self.preprocessor.fit_transform(X)
+        return X_encoded
+
 
     def _inverse_preprocess(self, X_encoded):
-        cat_transformer = self.preprocessor.named_transformers_['cat']
-        n_cat_features = len(cat_transformer.get_feature_names_out())
-        X_cat = cat_transformer.inverse_transform(X_encoded[:, :n_cat_features])
-        X_cat_df = pd.DataFrame(X_cat, columns=self.categorical_cols)
+        X_cat_df = pd.DataFrame()
+        n_cat_features = 0
+        if self.categorical_cols:
+            cat_transformer = self.preprocessor.named_transformers_['cat']
+            n_cat_features = len(cat_transformer.get_feature_names_out())
+            X_cat = cat_transformer.inverse_transform(X_encoded[:, :n_cat_features])
+            X_cat_df = pd.DataFrame(X_cat, columns=self.categorical_cols)
 
         X_df = X_cat_df
         if self.numerical_cols:
@@ -124,7 +149,7 @@ class Smote(InterpolationMethods):
     def __init__(self, sampling_strategy='minority', random_state=None):
         super().__init__(sampling_strategy, random_state)
         self.sampler = SMOTE(sampling_strategy=sampling_strategy, random_state=random_state)
-        self.preprocessor = None
+        # self.preprocessor = None
     
 
     def _generate_fully_synthetic(self, train_data: pd.DataFrame, target_column):
@@ -135,6 +160,7 @@ class Smote(InterpolationMethods):
 
         # Fit preprocessor to full dataset
         X_encoded = self._fit_preprocessor(X)
+        # print("Preprocessor fitted:", hasattr(self.preprocessor.named_transformers_['cat'], 'categories_'))
 
         # Use same encoded data to get per-class slices
         encoded_df = pd.DataFrame(X_encoded, columns=self.preprocessor.get_feature_names_out())
@@ -151,6 +177,7 @@ class Smote(InterpolationMethods):
                 continue
 
             X_cls = class_df.drop(columns=[target_column]).values
+            assert X_cls.ndim == 2, f"Expected 2D array, got shape {X_cls.shape}"
 
             nn = NearestNeighbors(n_neighbors=2).fit(X_cls)
             neighbors = nn.kneighbors(return_distance=False)
@@ -258,6 +285,10 @@ class BaseSDVGenerator(ABC):
         self.verbose = verbose
         self.pac = pac
         self.model = None
+        self.train_time = None
+        self.gen_time = None
+        self.final_loss = None
+        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
     @abstractmethod
@@ -265,7 +296,7 @@ class BaseSDVGenerator(ABC):
         pass
 
 
-    def fit(self, X, categorical_columns=None, save_path=''):
+    def fit(self, X, categorical_columns=None, conditional_column=None, save_path=''):
         metadata = SingleTableMetadata()
         metadata.detect_from_dataframe(X)
         model_class = self.get_model_class()
@@ -410,7 +441,97 @@ class CTGANGenerator(BaseSDVGenerator):
 
     def get_model_class(self):
         return CTGANSynthesizer
-        
+    
+    def fit(self, X, categorical_columns=None, conditional_column=None, save_path=''):
+        super().fit(X, categorical_columns, save_path)
+        self.final_loss = self.model.get_loss_values()["Generator Loss"].iloc[-1] if self.model.get_loss_values() is not None else None
+
+
+class CTABGANGenerator:
+    def __init__(self, epochs, batch_size, sampling_strategy, verbose=True, l2scale=1e-5, categorical_columns=[],
+                log_columns=[], mixed_columns={}, general_columns=[], non_categorical_columns=[], integer_columns=[],
+                problem_type={}, class_dim=(256, 256, 256, 256), random_dim=100, num_channels=64, lr=2e-4):
+        self.epochs = epochs
+        self.batch_size = batch_size
+        self.sampling_strategy = sampling_strategy
+        self.verbose = verbose
+        self.l2scale = l2scale
+        self.categorical_columns = categorical_columns
+        self.log_columns = log_columns
+        self.mixed_columns = mixed_columns
+        self.general_columns = general_columns
+        self.non_categorical_columns = non_categorical_columns
+        self.integer_columns = integer_columns
+        self.problem_type = problem_type
+        self.class_dim = tuple(class_dim)
+        self.random_dim = random_dim
+        self.num_channels = num_channels
+        self.l2scale = l2scale
+        self.batch_size = batch_size
+        self.epochs = epochs
+        self.lr = lr
+        self.model = None
+        self.loss_values = None
+
+        self.train_time = None
+        self.gen_time = None
+        self.final_loss = None
+
+
+    def fit(self, X, categorical_columns=None, conditional_column=None, save_path=''):
+        self.model = CTABGAN(
+            df=X,
+            test_ratio=0.0,
+            categorical_columns=self.categorical_columns if categorical_columns is None else categorical_columns,
+            log_columns=self.log_columns,
+            mixed_columns=self.mixed_columns,
+            general_columns=self.general_columns,
+            non_categorical_columns=self.non_categorical_columns,
+            integer_columns=self.integer_columns,
+            problem_type=self.problem_type,
+            class_dim=self.class_dim,
+            random_dim=self.random_dim,
+            num_channels=self.num_channels,
+            l2scale=self.l2scale,
+            batch_size=self.batch_size,
+            epochs=self.epochs,
+            lr=self.lr,
+        )
+        self.model.fit()
+        self.model.save(save_path)
+        self.loss_values = pd.DataFrame(self.model.history)
+
+    def generate_all(self, train_data, n_to_generate=None):
+        if n_to_generate is None:
+            n_to_generate = len(train_data)
+        return self.model.generate_samples(n_to_generate)
+
+    def generate_minority(self, train_data: pd.DataFrame, conditional_column: str, n_to_generate=None):
+        class_counts = train_data[conditional_column].value_counts()
+        minority_class = class_counts.idxmin()
+        max_count = class_counts.max()
+
+        if n_to_generate is None:
+            n_to_generate = max_count - class_counts[minority_class]
+
+        extra_samples = self.model.generate_samples(n_to_generate * 2)
+        filtered = extra_samples[extra_samples[conditional_column] == minority_class]
+
+        if len(filtered) >= n_to_generate:
+            final_samples = filtered.sample(n=n_to_generate, random_state=42)
+        else:
+            final_samples = filtered
+
+        return pd.concat([train_data, final_samples], axis=0).reset_index(drop=True)
+
+    def generate(self, train_data, conditional_column, sampling_strategy='all', n_to_generate=None):
+        if sampling_strategy == 'all':
+            return self.generate_all(train_data, n_to_generate)
+        elif sampling_strategy == 'minority':
+            return self.generate_minority(train_data, conditional_column, n_to_generate)
+        else:
+            raise ValueError(f"Unknown sampling strategy: {sampling_strategy}")
+
 
 class CopulaGANGenerator(BaseSDVGenerator):
 
@@ -420,6 +541,10 @@ class CopulaGANGenerator(BaseSDVGenerator):
     
     def get_model_class(self):
         return CopulaGANSynthesizer
+    
+    def fit(self, X, categorical_columns=None, conditional_column=None, save_path=''):
+        super().fit(X, categorical_columns, save_path)
+        self.final_loss = self.model.get_loss_values()["Generator Loss"].iloc[-1] if self.model.get_loss_values() is not None else None
 
 
 class TVAEGenerator(BaseSDVGenerator):
@@ -429,6 +554,44 @@ class TVAEGenerator(BaseSDVGenerator):
 
     def get_model_class(self):
         return TVAESynthesizer
+    
+    def fit(self, X, categorical_columns=None, conditional_column=None, save_path=''):
+        super().fit(X, categorical_columns, save_path)
+        self.final_loss = self.model.get_loss_values()["Loss"].iloc[-1] if self.model.get_loss_values() is not None else None
+
+
+# class TabDDPMGenerator:
+
+#     def __init__(self, num_noise_steps, batch_size, sampling_strategy, d_model, nhead, num_layers, verbose=True):
+#         self.num_noise_steps = num_noise_steps
+#         self.batch_size = batch_size
+#         self.sampling_strategy = sampling_strategy
+#         self.d_model = d_model
+#         self.nhead = nhead
+#         self.num_layers = num_layers
+#         self.verbose = verbose
+#         self.model = None
+#         self.category_dims = None
+#         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+#         _log.info(f"Using device: {self.device}")
+#         _log.info(f"GPU available: {torch.cuda.is_available()}")
+
+#         self.train_time = None
+#         self.gen_time = None
+#         self.training_history = []
+#         self.final_loss = None
+
+#     def fit(self, X, categorical_columns=None, conditional_column=None, save_path=''):
+#         train(
+#             model_save_path=save_path,
+#             real_data_path=real_data_path,
+#             task_type="binclass",
+#             model_type=raw_config['model_type'],
+#             model_params=raw_config['model_params'],
+#             T_dict=raw_config['train']['T'],
+#             steps=args.tabddpm_epochs,
+#             device=self.device
+#         )
     
 
 # class TabMTGenerator:
@@ -690,8 +853,16 @@ class TTVAEGenerator:
         self.model = None
         self.training_history = []
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        _log.info(f"Using device: {self.device}")
+        _log.info(f"GPU available: {torch.cuda.is_available()}")
+        # _log.info(f"Model on GPU: {next(self.encoder.parameters()).is_cuda}")
 
-    def fit(self, df: pd.DataFrame, categorical_columns, save_path=''):
+        self.train_time = None
+        self.gen_time = None
+        self.final_loss = None
+
+
+    def fit(self, df: pd.DataFrame, categorical_columns, conditional_column=None, save_path=''):
         target_col = df.columns[-1]  # Assume last column is the target
         _log.info(f"Categorical columns: {categorical_columns}")
         discrete_cols = list(categorical_columns) + [target_col]
@@ -715,6 +886,7 @@ class TTVAEGenerator:
         self.model.fit(df, discrete_columns=discrete_cols, save_path=save_path)
 
         self.training_history = self.model.loss_values
+        self.final_loss = self.training_history['Loss'].iloc[-1] if not self.training_history.empty else None
 
     def load_model(self, model_path):
         self.model = torch.load(model_path, map_location=self.device)
@@ -899,7 +1071,7 @@ class TTVAEGenerator:
 
 class TTVAETBSGenerator:
     def __init__(self, epochs, batch_size, sampling_strategy, verbose=True, l2scale=1e-5, loss_factor=2, latent_dim=32,
-                 embedding_dim=128, nhead=8, dim_feedforward=1028, dropout=0.1):
+                 embedding_dim=128, nhead=8, dim_feedforward=1028, dropout=0.1, cond_strategy='specific', conditional_column=None):
         self.epochs = epochs
         self.batch_size = batch_size
         self.sampling_strategy = sampling_strategy
@@ -914,8 +1086,19 @@ class TTVAETBSGenerator:
         self.model = None
         self.training_history = []
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        _log.info(f"Using device: {self.device}")
+        _log.info(f"GPU available: {torch.cuda.is_available()}")
+        # _log.info(f"Model on GPU: {next(self.encoder.parameters()).is_cuda}")
 
-    def fit(self, df: pd.DataFrame, categorical_columns, save_path=''):
+        self.cond_strategy = cond_strategy
+        self.conditional_column = conditional_column
+
+        self.train_time = None
+        self.gen_time = None
+        self.final_loss = None
+
+
+    def fit(self, df: pd.DataFrame, categorical_columns, conditional_column=None, save_path=''):
         target_col = df.columns[-1]  # Assume last column is the target
         print(f"Categorical columns: {categorical_columns}")
         discrete_cols = list(categorical_columns) + [target_col]
@@ -937,9 +1120,10 @@ class TTVAETBSGenerator:
         # Important: give it the correct save_dir according to sampling_strategy
         _log.info(f"Saving model to {save_path}")
         _log.info(f"Fitting TTVAE model with TBS...")
-        self.model.fit(df, discrete_columns=discrete_cols, save_path=save_path)
+        self.model.fit(df, discrete_columns=discrete_cols, cond_strategy=self.cond_strategy, condition_column=conditional_column, save_path=save_path)
 
         self.training_history = self.model.loss_values
+        self.final_loss = self.training_history['Loss'].iloc[-1] if not self.training_history.empty else None
 
     def load_model(self, model_path):
         self.model = torch.load(model_path, map_location=self.device)
@@ -1019,8 +1203,15 @@ class CTTVAEGenerator:
         self.model = None
         self.training_history = []
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        _log.info(f"Using device: {self.device}")
+        _log.info(f"GPU available: {torch.cuda.is_available()}")
+        # _log.info(f"Model on GPU: {next(self.encoder.parameters()).is_cuda}")
 
-    def fit(self, df: pd.DataFrame, categorical_columns, save_path=''):
+        self.train_time = None
+        self.gen_time = None
+        self.final_loss = None
+
+    def fit(self, df: pd.DataFrame, categorical_columns, conditional_column=None, save_path=''):
         target_col = df.columns[-1]  # Assume last column is the target
         _log.info(f"Categorical columns: {categorical_columns}")
         discrete_cols = list(categorical_columns) + [target_col]
@@ -1042,9 +1233,127 @@ class CTTVAEGenerator:
 
         _log.info(f"Saving model to {save_path}")
         _log.info(f"Fitting CTTVAE model...")
-        self.model.fit(df, discrete_columns=discrete_cols, cond_strategy='specific_column', condition_column='Exited', save_path=save_path)
+        self.model.fit(df, discrete_columns=discrete_cols, cond_strategy='specific_column', condition_column=conditional_column, save_path=save_path)
 
         self.training_history = self.model.loss_values
+        self.final_loss = self.training_history['Loss'].iloc[-1] if not self.training_history.empty else None
+
+    def load_model(self, model_path):
+        self.model = torch.load(model_path, map_location=self.device)
+
+    def generate_all(self, train_data: pd.DataFrame, n_to_generate=None):
+        try:
+            if n_to_generate is None:
+                n_to_generate = len(train_data)
+            _log.info(f"Generating {n_to_generate} synthetic samples using CTTVAE...")
+            generated_data = self.model.sample(n_samples=n_to_generate, condition_column="Exited")
+            return pd.DataFrame(generated_data)
+        except Exception as e:
+            _log.warning(f"Generation failed: {e}")
+            return None
+
+    def generate_minority(self, train_data: pd.DataFrame, conditional_column, n_to_generate=None):
+        class_counts = train_data[conditional_column].value_counts()
+        minority_class = class_counts.idxmin()
+        max_count = class_counts.max()
+
+        if n_to_generate is None:
+            n_to_generate = max_count - class_counts[minority_class]
+
+        # if n_to_generate <= 0:
+        #     _log.warning("No need to generate minority samples — already balanced.")
+        #     return train_data.copy()
+
+        # Sample synthetic data conditioned on the minority instance
+        synthetic_samples = self.model.sample(
+            n_samples=n_to_generate,
+            condition_column=conditional_column,
+            condition_value=minority_class
+        )
+        minority_samples = pd.DataFrame(synthetic_samples)
+
+        # if len(minority_samples) > n_to_generate:
+        #     minority_samples = minority_samples.sample(n=n_to_generate, random_state=42)
+        # elif len(minority_samples) < n_to_generate:
+        #     _log.warning(f"Generated only {len(minority_samples)} minority samples instead of {n_to_generate}")
+
+        augmented_df = pd.concat([train_data, minority_samples], axis=0).reset_index(drop=True)
+        return augmented_df
+
+    def generate(self, train_data: pd.DataFrame, conditional_column, sampling_strategy='all', n_to_generate=None):
+        if sampling_strategy == 'all':
+            synthetic_data = self.generate_all(train_data, n_to_generate)
+        elif sampling_strategy == 'minority':
+            synthetic_data = self.generate_minority(train_data, conditional_column=conditional_column, n_to_generate=n_to_generate)
+        else:
+            raise ValueError(f"Unknown sampling strategy: '{sampling_strategy}'.")
+
+        return synthetic_data
+
+
+class CTTVAETBSGenerator:
+    def __init__(self, epochs, batch_size, sampling_strategy, verbose=True, l2scale=1e-5, loss_factor=2, latent_dim=32,
+                 embedding_dim=128, nhead=8, dim_feedforward=1028, dropout=0.1, triplet_margin=0.2, cond_strategy='specific',
+                 conditional_column=None):
+        self.epochs = epochs
+        self.batch_size = batch_size
+        self.sampling_strategy = sampling_strategy
+        self.verbose = verbose
+        self.l2scale = l2scale
+        self.loss_factor = loss_factor
+        self.latent_dim = latent_dim
+        self.embedding_dim = embedding_dim
+        self.nhead = nhead
+        self.dim_feedforward = dim_feedforward
+        self.dropout = dropout
+        self.triplet_margin = triplet_margin
+        self.model = None
+        self.training_history = []
+        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        _log.info(f"Using device: {self.device}")
+        _log.info(f"GPU available: {torch.cuda.is_available()}")
+        # _log.info(f"Model on GPU: {next(self.encoder.parameters()).is_cuda}")
+
+        self.cond_strategy = cond_strategy
+        self.conditional_column = conditional_column
+
+        self.train_time = None
+        self.gen_time = None
+        self.final_loss = None
+
+    def fit(self, df: pd.DataFrame, categorical_columns, conditional_column=None, save_path=''):
+        target_col = df.columns[-1]  # Assume last column is the target
+        _log.info(f"Categorical columns: {categorical_columns}")
+        discrete_cols = list(categorical_columns) + [target_col]
+
+        if self.conditional_column is not None:
+            conditional_column = self.conditional_column
+        elif conditional_column is None:
+            conditional_column = target_col
+
+        _log.info(f"Conditional column: {conditional_column}")
+
+        self.model = CTTVAETBS(
+            epochs=self.epochs,
+            batch_size=self.batch_size,
+            device=self.device,
+            verbose=self.verbose,
+            l2scale=self.l2scale,
+            loss_factor=self.loss_factor,
+            latent_dim=self.latent_dim,
+            embedding_dim=self.embedding_dim,
+            nhead=self.nhead,
+            dim_feedforward=self.dim_feedforward,
+            dropout=self.dropout,
+            triplet_margin=self.triplet_margin
+        )
+
+        _log.info(f"Saving model to {save_path}")
+        _log.info(f"Fitting CTTVAE+TBS model...")
+        self.model.fit(df, discrete_columns=discrete_cols, cond_strategy=self.cond_strategy, condition_column=conditional_column, save_path=save_path)
+
+        self.training_history = self.model.loss_values
+        self.final_loss = self.training_history['Loss'].iloc[-1] if not self.training_history.empty else None
 
     def load_model(self, model_path):
         self.model = torch.load(model_path, map_location=self.device)

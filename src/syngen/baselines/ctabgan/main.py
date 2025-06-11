@@ -63,6 +63,12 @@ class CTABGAN():
         self.non_categorical_columns = non_categorical_columns
         self.integer_columns = integer_columns
         self.problem_type = problem_type
+        self.history = self.synthesizer.history
+
+    def save(self, save_path: str):
+        """Save the CTABGAN model to the given path."""
+        os.makedirs(os.path.dirname(save_path), exist_ok=True)
+        torch.save(self, save_path)
                 
     def fit(self):
         

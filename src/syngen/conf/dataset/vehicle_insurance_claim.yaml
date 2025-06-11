@@ -1,10 +1,26 @@
 name: vehicle_insurance_claim
 
 target_column: "FraudFound_P"
+numerical_columns: ['Age']
+categorical_columns: ['Month', 'WeekOfMonth', 'DayOfWeek', 'Make', 'AccidentArea',
+       'DayOfWeekClaimed', 'MonthClaimed', 'WeekOfMonthClaimed', 'Sex',
+       'MaritalStatus', 'Fault', 'PolicyType', 'VehicleCategory',
+       'VehiclePrice', 'Deductible', 'DriverRating',
+       'Days_Policy_Accident', 'Days_Policy_Claim', 'PastNumberOfClaims',
+       'AgeOfVehicle', 'AgeOfPolicyHolder', 'PoliceReportFiled',
+       'WitnessPresent', 'AgentType', 'NumberOfSuppliments',
+       'AddressChange_Claim', 'NumberOfCars', 'Year', 'BasePolicy']
+original_order: ['Month', 'WeekOfMonth', 'DayOfWeek', 'Make', 'AccidentArea',
+       'DayOfWeekClaimed', 'MonthClaimed', 'WeekOfMonthClaimed', 'Sex',
+       'MaritalStatus', 'Age', 'Fault', 'PolicyType', 'VehicleCategory',
+       'VehiclePrice', 'FraudFound_P', 'Deductible', 'DriverRating',
+       'Days_Policy_Accident', 'Days_Policy_Claim', 'PastNumberOfClaims',
+       'AgeOfVehicle', 'AgeOfPolicyHolder', 'PoliceReportFiled',
+       'WitnessPresent', 'AgentType', 'NumberOfSuppliments',
+       'AddressChange_Claim', 'NumberOfCars', 'Year', 'BasePolicy']
 
-preprocess:
-  num_columns: []
-  cat_columns: []
+conditional_column: "FraudFound_P"
+conditional_value: 1
 
 splits:
   train:

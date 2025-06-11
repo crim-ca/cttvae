@@ -15,3 +15,4 @@ params:
   num_sampling: 1
   is_clip: True
   random_state: 42
+  sampling_strategy: 'all'  # possible values: 'minority', 'not majority', 'all' or '' (which means all 3)

@@ -197,7 +197,7 @@ class TTVAE():
               torch.save(self, save_path) # torch.save(self, save_path+'/ttvae.pt')
             else:
                 patience += 1
-                if patience == 500:
+                if patience == 20:
                     print('Early stopping')
                     break
             

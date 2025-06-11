@@ -1,27 +1,28 @@
-# Updated TTVAE with label-aware sampling (Train-by-Sampling on class labels only)
 from typing import Any, Callable, Dict, List, Optional, Tuple, Type, Union, cast
 
 import os
-import time
 import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
 import torch
 from torch import nn
-from torch.utils.data import DataLoader, TensorDataset, WeightedRandomSampler
-from torch.nn import Linear, Module, Parameter
+from torch.utils.data import DataLoader, TensorDataset
+from torch.nn import Parameter
 from torch.optim import Adam
 import torch.nn.functional as F
 from torch.optim.lr_scheduler import ReduceLROnPlateau
 
-from torch.autograd import Variable
-from src.syngen.ttvae.util import DataTransformer, reparameterize, _loss_function_MMD, z_gen
+from sklearn.decomposition import PCA
+import plotly.express as px
+import plotly.graph_objects as go
 
+from src.syngen.ttvae.util import DataTransformer, reparameterize, _loss_function_MMD, z_gen
+from src.syngen.ttvae.data_sampler import DataSampler
 
 class Encoder_T(nn.Module):
     def __init__(self, input_dim, latent_dim, embedding_dim, nhead, dim_feedforward=2048, dropout=0.1):
-        super(Encoder_T, self).__init__()
+        super().__init__()
         self.linear = nn.Linear(input_dim, embedding_dim)
         self.transformerencoder_layer = nn.TransformerEncoderLayer(embedding_dim, nhead, dim_feedforward, dropout, batch_first=True)
         self.encoder = nn.TransformerEncoder(self.transformerencoder_layer, num_layers=2)
@@ -37,10 +38,9 @@ class Encoder_T(nn.Module):
         std = torch.exp(0.5 * logvar)
         return mu.squeeze(1), std.squeeze(1), logvar.squeeze(1), enc_output
 
-
 class Decoder_T(nn.Module):
     def __init__(self, input_dim, latent_dim, embedding_dim, nhead, dim_feedforward=2048, dropout=0.1):
-        super(Decoder_T, self).__init__()
+        super().__init__()
         self.latent_to_decoder_input = nn.Linear(latent_dim, embedding_dim)
         self.transformerdecoder_layer = nn.TransformerDecoderLayer(embedding_dim, nhead, dim_feedforward, dropout, batch_first=True)
         self.decoder = nn.TransformerDecoder(self.transformerdecoder_layer, num_layers=2)
@@ -53,23 +53,9 @@ class Decoder_T(nn.Module):
         dec_output = self.decoder(z_decoder_input, enc_output)
         return self.linear(dec_output).squeeze(1), self.sigma
 
-
-class TTVAETBS():
-    def __init__(
-        self,
-        l2scale=1e-5,
-        batch_size=500,
-        epochs=300,
-        loss_factor=2,
-        latent_dim=32,
-        embedding_dim=128,
-        nhead=8,
-        dim_feedforward=1028,
-        dropout=0.1,
-        cuda=True,
-        verbose=False,
-        device='cuda'
-    ):
+class TTVAETBS:
+    def __init__(self, l2scale=1e-5, batch_size=500, epochs=300, loss_factor=2, latent_dim=32, verbose=True,
+                 embedding_dim=128, nhead=8, dim_feedforward=1028, dropout=0.1, cuda=True, device='cuda'):
         self.latent_dim = latent_dim
         self.embedding_dim = embedding_dim
         self.nhead = nhead
@@ -79,38 +65,76 @@ class TTVAETBS():
         self.batch_size = batch_size
         self.loss_factor = loss_factor
         self.epochs = epochs
-        self._device = torch.device(device)
+        self.verbose = verbose
+        self._device = torch.device(device if cuda and torch.cuda.is_available() else 'cpu')
+
+        self.data_sampler = None
+        self.loss_values = None
+        self.labels = None
+
+    def _cond_loss(self, data, c, m):
+        loss = []
+        st = 0
+        st_c = 0
+        for column_info in self.transformer.output_info_list:
+            for span_info in column_info:
+                if len(column_info) != 1 or span_info.activation_fn != 'softmax':
+                    st += span_info.dim
+                else:
+                    ed = st + span_info.dim
+                    ed_c = st_c + span_info.dim
+                    tmp = F.cross_entropy(data[:, st:ed], torch.argmax(c[:, st_c:ed_c], dim=1), reduction='none')
+                    loss.append(tmp)
+                    st = ed
+                    st_c = ed_c
+        loss = torch.stack(loss, dim=1)
+        return (loss * m).sum() / data.size(0)
 
     def save(self, save_path: str):
         os.makedirs(os.path.dirname(save_path), exist_ok=True)
         torch.save(self, save_path)
 
-    def fit(self, train_data, discrete_columns=(), save_path=''):
-        target_col = discrete_columns[-1]  # assume label is last discrete column
+    def visualize_latent_space(self, train_data, condition_column):
+        """Visualize the latent space using PCA."""
+        transformed_data = self.transformer.transform(train_data).astype('float32')
+        tensor_data = torch.from_numpy(transformed_data).to(self._device)
 
+        self.encoder.eval()
+        with torch.no_grad():
+            mean, std, logvar, enc_output = self.encoder(tensor_data)
+            latent = mean.cpu().numpy()
+
+        pca = PCA(n_components=2)
+        projected = pca.fit_transform(latent)
+
+        df_plot = pd.DataFrame(projected, columns=['PC1', 'PC2'])
+        df_plot[f'{condition_column}'] = train_data[f'{condition_column}'].values
+
+        fig = px.scatter(
+            df_plot, x='PC1', y='PC2', color=df_plot[f'{condition_column}'].astype(str),
+            title='Latent Space (PCA) - TTVAE',
+            opacity=0.7,
+            labels={'color': f'{condition_column}'}
+        )
+
+        fig.update_layout(legend_title_text=f'{condition_column}')
+        return fig
+
+    def fit(self, train_data, discrete_columns=(), cond_strategy='all_categories', condition_column=None, save_path=''):
+        self.train_data_copy = train_data.copy()
         self.transformer = DataTransformer()
         self.transformer.fit(train_data, discrete_columns=discrete_columns)
-        transformed = self.transformer.transform(train_data).astype('float32')
-        self.train_data = transformed
+        self.train_data = self.transformer.transform(train_data).astype('float32')
 
         data_dim = self.transformer.output_dimensions
 
-        # Build class label tensor
-        label_values = train_data[target_col].values
-        classes = np.unique(label_values)
-        label_to_idx = {v: i for i, v in enumerate(classes)}
-        class_indices = np.array([label_to_idx[v] for v in label_values])
-        labels_tensor = torch.tensor(class_indices, dtype=torch.long)
+        self.data_sampler = DataSampler(
+            self.train_data, self.transformer.output_info_list, log_frequency=True,
+            discrete_column_names=discrete_columns
+        )
 
-        # Weighted sampling for label balance
-        class_sample_counts = np.bincount(class_indices)
-        weights = 1. / torch.tensor(class_sample_counts, dtype=torch.float)
-        sample_weights = weights[labels_tensor]
-        sampler = WeightedRandomSampler(sample_weights, len(sample_weights), replacement=True)
-
-        features_tensor = torch.from_numpy(transformed).float().to(self._device)
-        dataset = TensorDataset(features_tensor)
-        loader = DataLoader(dataset, batch_size=self.batch_size, sampler=sampler)
+        dataset = TensorDataset(torch.from_numpy(self.train_data).float())
+        loader = DataLoader(dataset, batch_size=self.batch_size, shuffle=True)
 
         self.encoder = Encoder_T(data_dim, self.latent_dim, self.embedding_dim, self.nhead, self.dim_feedforward, self.dropout).to(self._device)
         self.decoder = Decoder_T(data_dim, self.latent_dim, self.embedding_dim, self.nhead, self.dim_feedforward, self.dropout).to(self._device)
@@ -134,10 +158,23 @@ class TTVAETBS():
             for (real_x,) in pbar:
                 real_x = real_x.to(self._device)
                 optimizer.zero_grad()
+
+                cond_np, mask_np, _, _ = self.data_sampler.sample_condvec(
+                    batch=real_x.size(0),
+                    strategy='specific_column' if cond_strategy == 'specific' else 'all_categories',
+                    condition_column=condition_column
+                )
+                cond = torch.from_numpy(cond_np).to(self._device)
+                mask = torch.from_numpy(mask_np).to(self._device)
+
                 mean, std, logvar, enc_output = self.encoder(real_x)
                 z = reparameterize(mean, logvar)
                 recon_x, sigmas = self.decoder(z, enc_output)
-                loss = _loss_function_MMD(recon_x, real_x, sigmas, mean, logvar, self.transformer.output_info_list, self.loss_factor)
+
+                loss = _loss_function_MMD(recon_x, real_x, sigmas, mean, logvar,
+                                          self.transformer.output_info_list, self.loss_factor)
+                cond_loss = self._cond_loss(recon_x, cond, mask)
+                loss += cond_loss
 
                 batch_loss += loss.item() * len(real_x)
                 len_input += len(real_x)
@@ -153,29 +190,44 @@ class TTVAETBS():
             if curr_loss < best_loss:
                 best_loss = curr_loss
                 patience = 0
-                torch.save(self, save_path + '/model.pt')
+                torch.save(self, save_path)
             else:
                 patience += 1
-                if patience == 500:
+                if patience == 20:
                     print('Early stopping')
                     break
 
-    def sample(self, n_samples=100):
+            self.loss_values = pd.concat([self.loss_values,
+                                          pd.DataFrame([{'Epoch': epoch + 1, 'Loss': curr_loss}])],
+                                         ignore_index=True)
+
+        self.latent_space = self.visualize_latent_space(self.train_data_copy, condition_column)
+
+    def sample(self, n_samples=100, condition_column=None, condition_value=None):
         self.encoder.eval()
         with torch.no_grad():
-            mean, std, _, _ = self.encoder(torch.Tensor(self.train_data).to(self._device))
-        embeddings = torch.normal(mean=mean, std=std).cpu().detach().numpy()
-        synthetic_embeddings = z_gen(embeddings, n_to_sample=n_samples, metric='minkowski', interpolation_method='SMOTE')
+            enc_input = torch.from_numpy(self.train_data).float().to(self._device)
+            mean, std, _, _ = self.encoder(enc_input)
+
+        embeddings = torch.normal(mean=mean, std=std).cpu().numpy()
+
+        if condition_column is not None and condition_value is not None:
+            col_idx = self.data_sampler._discrete_column_names.index(condition_column)
+            val_idx = condition_value
+            mask = self.train_data[:, self.data_sampler._discrete_column_cond_st[col_idx] + val_idx] == 1
+            embeddings = embeddings[mask]
+
+        synthetic_embeddings = z_gen(embeddings, n_to_sample=n_samples, interpolation_method='SMOTE')
         noise = torch.Tensor(synthetic_embeddings).to(self._device)
 
         self.decoder.eval()
         with torch.no_grad():
             dummy_memory = torch.zeros((n_samples, 1, self.embedding_dim), device=self._device)
             fake, sigmas = self.decoder(noise, dummy_memory)
-            fake = torch.tanh(fake).cpu().detach().numpy()
+            fake = torch.tanh(fake).cpu().numpy()
 
         return self.transformer.inverse_transform(fake)
 
     def set_device(self, device):
-        self._device = device
+        self._device = torch.device(device)
         self.decoder.to(self._device)

@@ -1,0 +1,22 @@
+# @package _global_
+ 
+# This is a SLURM configuration with 1 gpu and 1d time limit.
+ 
+defaults:
+  - override /hydra/launcher: submitit_slurm
+ 
+conda_env: syngen
+ 
+hydra:
+  launcher:
+    cpus_per_task: ${oc.select:experiment.cpus_per_task, 64}
+    tasks_per_node: 1
+    nodes: 1
+    mem_gb: 64
+    timeout_min: 4320  # 3 days
+    additional_parameters:
+      gres: gpu:1
+      partition: ampere_48g
+    setup:
+      - source ${oc.env:HOME}/.bashrc
+      - conda activate ${conda_env}

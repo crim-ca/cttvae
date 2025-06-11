@@ -1,11 +1,13 @@
 name: cardiovascular
 
 target_column: "cardio"
-
-preprocess:
-  num_columns: ['age', 'gender', 'height', 'weight', 'ap_hi', 'ap_lo',
+numerical_columns: ['age', 'gender', 'height', 'weight', 'ap_hi', 'ap_lo',
        'cholesterol', 'gluc', 'smoke', 'alco', 'active']
-  cat_columns: []
+categorical_columns: []
+original_order: []
+
+conditional_column: "Exited"
+conditional_value: 1
 
 splits:
   train:

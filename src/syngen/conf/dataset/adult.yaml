@@ -5,6 +5,9 @@ numerical_columns: ['age', 'fnlwgt', 'education.num', 'capital.gain', 'capital.l
 categorical_columns: ['workclass', 'education', 'marital.status', 'occupation', 'relationship', 'race', 'sex', 'native.country']
 original_order: ['age', 'workclass', 'fnlwgt', 'education', 'marital.status', 'occupation', 'relationship', 'race', 'sex', 'capital.gain', 'capital.loss', 'hours.per.week', 'native.country', 'income']
 
+conditional_column: "income"
+conditional_value: 1
+
 splits:
   train:
     path: train_adult.csv
