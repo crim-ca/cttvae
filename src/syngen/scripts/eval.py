@@ -172,8 +172,8 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
     for name in classifiers: # name in classifiers: # name, clf in classifiers_dict.items():
         _log.info(f"Evaluating classifier: {name}") 
         _log.info(f"Optimizing hyperparameters for {name} using Optuna")
-        best_params_real = optimize_model(name, X_real, y_real, X_test, y_test)
-        best_params_syn = optimize_model(name, X_syn, y_syn, X_test, y_test)
+        best_params = optimize_model(name, X_real, y_real, X_test, y_test)
+        # best_params_syn = optimize_model(name, X_syn, y_syn, X_test, y_test)
 
         balanced_acc_real_arr = np.zeros(n_runs)
         balanced_acc_syn_arr = np.zeros(n_runs)
@@ -205,13 +205,13 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
             _log.info(f"Run {i + 1}/{n_runs} for {name}")
 
             # clf_real = clf.__class__(**clf.get_params())
-            clf_real = globals()[classifiers_dict[name]](**best_params_real)
+            clf_real = globals()[classifiers_dict[name]](**best_params)
             clf_real.fit(X_real, y_real)
             real_preds = clf_real.predict(X_test)
             real_report = classification_report(y_test, real_preds, output_dict=True)
 
             # clf_syn = clf.__class__(**clf.get_params())
-            clf_syn = globals()[classifiers_dict[name]](**best_params_syn)
+            clf_syn = globals()[classifiers_dict[name]](**best_params)
             clf_syn.fit(X_syn, y_syn)
             syn_preds = clf_syn.predict(X_test)
             syn_report = classification_report(y_test, syn_preds, output_dict=True)
@@ -305,7 +305,7 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
             'Confusion Matrix of Best Model (Real)': best_real_cm.tolist(),
             'Confusion Matrix of Best Model (Synthetic)': best_syn_cm.tolist(),
 
-            'Best Hyperparameters': best_params_real
+            'Best Hyperparameters': best_params
         })
 
         _log.info(f"Finished evaluating {name}.")

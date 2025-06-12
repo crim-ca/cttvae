@@ -560,38 +560,144 @@ class TVAEGenerator(BaseSDVGenerator):
         self.final_loss = self.model.get_loss_values()["Loss"].iloc[-1] if self.model.get_loss_values() is not None else None
 
 
-# class TabDDPMGenerator:
+class TabDDPMGenerator:
+    def __init__(self, num_noise_steps, beta_start, beta_end, lr, ratio_nan, dim_embedding, num_blocks, p_dropout, num_sampling, is_clip, random_state, batch_size, sampling_strategy='all', verbose=True):
+        self.num_noise_steps = num_noise_steps
+        self.beta_start = beta_start
+        self.beta_end = beta_end
+        self.lr = lr
+        self.ratio_nan = ratio_nan
+        self.dim_embedding = dim_embedding
+        self.num_blocks = num_blocks
+        self.p_dropout = p_dropout
+        self.num_sampling = num_sampling
+        self.is_clip = is_clip
+        self.random_state = random_state
+        self.batch_size = batch_size
+        self.sampling_strategy = sampling_strategy
+        self.verbose = verbose
 
-#     def __init__(self, num_noise_steps, batch_size, sampling_strategy, d_model, nhead, num_layers, verbose=True):
-#         self.num_noise_steps = num_noise_steps
-#         self.batch_size = batch_size
-#         self.sampling_strategy = sampling_strategy
-#         self.d_model = d_model
-#         self.nhead = nhead
-#         self.num_layers = num_layers
-#         self.verbose = verbose
-#         self.model = None
-#         self.category_dims = None
-#         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-#         _log.info(f"Using device: {self.device}")
-#         _log.info(f"GPU available: {torch.cuda.is_available()}")
+        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        _log.info(f"Using device: {self.device}")
 
-#         self.train_time = None
-#         self.gen_time = None
-#         self.training_history = []
-#         self.final_loss = None
+        self.train_time = None
+        self.gen_time = None
+        self.training_history = []
+        self.final_loss = None
+        self.model_path = None
 
-#     def fit(self, X, categorical_columns=None, conditional_column=None, save_path=''):
-#         train(
-#             model_save_path=save_path,
-#             real_data_path=real_data_path,
-#             task_type="binclass",
-#             model_type=raw_config['model_type'],
-#             model_params=raw_config['model_params'],
-#             T_dict=raw_config['train']['T'],
-#             steps=args.tabddpm_epochs,
-#             device=self.device
-#         )
+    def fit(self, X: pd.DataFrame, categorical_columns=None, conditional_column=None, save_path=''):
+        os.makedirs(os.path.dirname(save_path), exist_ok=True)
+        real_data_path = os.path.join(save_path, "train.csv")
+        X.to_csv(real_data_path, index=False)
+        self.model_path = save_path
+
+        if conditional_column is not None:
+            n_unique = X[conditional_column].nunique()
+            task_type = "binclass" if n_unique == 2 else "multiclass"
+        else:
+            task_type = "regression"
+
+        T_dict = {
+            "batch_size": self.batch_size,
+            "cat_encoding": "embedding" if any(X.dtypes == 'object') else "none",
+            "normalize_numeric": True,
+            "ratio_nan": self.ratio_nan,
+            "random_state": self.random_state
+        }
+
+        model_params = {
+            "d_model": self.dim_embedding,
+            "nhead": 4,  # static or expose to YAML later
+            "num_layers": self.num_blocks,
+            "p_dropout": self.p_dropout,
+            "d_in": X.shape[1]  # categorical and numerical total
+        }
+
+        start_time = time.time()
+
+        train(
+            model_save_path=save_path,
+            real_data_path=real_data_path,
+            task_type=task_type,
+            model_type='mlp',
+            model_params=model_params,
+            T_dict=T_dict,
+            steps=self.num_noise_steps,
+            lr=self.lr,
+            weight_decay=1e-4,
+            num_timesteps=self.num_noise_steps,
+            gaussian_loss_type='mse',
+            scheduler='cosine',
+            device=self.device
+        )
+
+        self.train_time = time.time() - start_time
+
+        loss_file = os.path.join(save_path, "loss.csv")
+        if os.path.exists(loss_file):
+            self.training_history = pd.read_csv(loss_file)
+            if not self.training_history.empty:
+                self.final_loss = self.training_history["loss"].iloc[-1]
+
+    def generate_all(self, train_data: pd.DataFrame, n_to_generate=None):
+        try:
+            if n_to_generate is None:
+                n_to_generate = len(train_data)
+            _log.info(f"Generating {n_to_generate} synthetic samples using TabDDPM...")
+
+            start_time = time.time()
+            synthetic_samples = sample(
+                model_load_path=self.model_path,
+                num_samples=n_to_generate,
+                device=self.device
+            )
+            self.gen_time = time.time() - start_time
+            return synthetic_samples
+        except Exception as e:
+            _log.warning(f"Generation failed: {e}")
+            return None
+
+    def generate_minority(self, train_data: pd.DataFrame, conditional_column, n_to_generate=None):
+        class_counts = train_data[conditional_column].value_counts()
+        minority_class = class_counts.idxmin()
+        max_count = class_counts.max()
+
+        if n_to_generate is None:
+            n_to_generate = max_count - class_counts[minority_class]
+
+        batch_size = 2 * n_to_generate
+        collected = []
+
+        while True:
+            synthetic_df = sample(
+                model_load_path=self.model_path,
+                num_samples=batch_size,
+                device=self.device
+            )
+            minority_df = synthetic_df[synthetic_df[conditional_column] == minority_class]
+
+            needed = n_to_generate - sum(len(df) for df in collected)
+            if len(minority_df) >= needed:
+                collected.append(minority_df.sample(n=needed, random_state=42))
+                break
+            else:
+                collected.append(minority_df)
+                if sum(len(df) for df in collected) >= n_to_generate:
+                    break
+
+        final_minority_samples = pd.concat(collected, axis=0).head(n_to_generate)
+        augmented_df = pd.concat([train_data, final_minority_samples], axis=0).reset_index(drop=True)
+        return augmented_df
+
+    def generate(self, train_data: pd.DataFrame, conditional_column, sampling_strategy='all', n_to_generate=None):
+        if sampling_strategy == 'all':
+            return self.generate_all(train_data, n_to_generate=n_to_generate)
+        elif sampling_strategy == 'minority':
+            return self.generate_minority(train_data, conditional_column=conditional_column, n_to_generate=n_to_generate)
+        else:
+            raise ValueError(f"Unknown sampling strategy: '{sampling_strategy}'.")
+
     
 
 # class TabMTGenerator:

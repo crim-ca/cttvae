@@ -189,7 +189,7 @@ def run_training(cfg:Config) -> None:
             train_data=train_data,
             conditional_column=conditional_column,
             sampling_strategy=strategy,
-            n_to_generate=cfg.sampling.n_to_generate
+            n_to_generate=cfg.n_to_generate
         )
         datagen_method.gen_time = time.time() - start_time_generation
         gen_time[strategy] = datagen_method.gen_time

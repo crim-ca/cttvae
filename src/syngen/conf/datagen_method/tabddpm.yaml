@@ -1,8 +1,7 @@
 name: tabddpm
 
-model_filename: tabddpm.pkl
+model_filename: tabddpm.pt
 
-# TODO: add time etc
 params:
   num_noise_steps: 50
   beta_start: 0.0001
@@ -15,4 +14,5 @@ params:
   num_sampling: 1
   is_clip: True
   random_state: 42
-  sampling_strategy: 'all'  # possible values: 'minority', 'not majority', 'all' or '' (which means all 3)
+  batch_size: 128
+  sampling_strategy: "all"

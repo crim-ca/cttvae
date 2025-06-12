@@ -270,7 +270,7 @@ def log_eval_experiment(cfg:Config, mle_results, dcr_metrics, avg_wd, avg_jsd, a
         experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_{sampling}_seed{cfg.seed}_eval"
     
     next_version = get_next_version_number(experiment_name)
-    run_name = f"experiment_{cfg.sampling.method}_version_{next_version}"
+    run_name = f"experiment_{cfg.datagen_method.params.sampling_strategy}_version_{next_version}"
 
     # Ensure experiment exists
     experiment = client.get_experiment_by_name(experiment_name)
