@@ -558,7 +558,7 @@ class TVAEGenerator(BaseSDVGenerator):
     def fit(self, X, categorical_columns=None, conditional_column=None, save_path=''):
         super().fit(X, categorical_columns, save_path)
         self.final_loss = self.model.get_loss_values()["Loss"].iloc[-1] if self.model.get_loss_values() is not None else None
-
+#idk
 
 class TabDDPMGenerator:
     def __init__(self, num_noise_steps, beta_start, beta_end, lr, ratio_nan, dim_embedding, num_blocks, p_dropout, num_sampling, is_clip, random_state, batch_size, sampling_strategy='all', verbose=True):
