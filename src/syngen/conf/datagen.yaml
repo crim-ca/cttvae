@@ -1,7 +1,7 @@
 defaults:
   - _self_
-  - dataset: creditcard
-  - datagen_method: copulagan
+  - dataset: default_cc
+  - datagen_method: cttvae
   - launcher: null
   # experiment configs allow for version control of specific hyperparameters
   # e.g. best hyperparameters for given model and datamodule
@@ -18,12 +18,12 @@ paths:
   
 run_preprocessing: False
 
-run_training: True
+run_training: False
 
 run_eval: True
 
 mlflow: True
-official: False
+official: True
 
 # sampling_strategy: 'minority' # or 'not majority', 'all'
 
