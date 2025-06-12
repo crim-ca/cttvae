@@ -10,13 +10,13 @@ outputs/
 
 # ignore all local configuration
 # src/syngen/baselines/ctabgan/** 
-src/syngen/baselines/tabddpm/** 
+# src/syngen/baselines/tabddpm/** 
 src/syngen/baselines/tabdiff/** 
 src/syngen/baselines/qolmat/** 
 # src/syngen/conf/datagen_method/ctabgan.yaml
-src/syngen/conf/datagen_method/tabddpm.yaml
+# src/syngen/conf/datagen_method/tabddpm.yaml
 src/syngen/conf/datagen_method/tabdiff.yaml
-src/syngen/utils_train.py
+# src/syngen/utils_train.py
 src/syngen/local/**
 !conf/local/.gitkeep
 

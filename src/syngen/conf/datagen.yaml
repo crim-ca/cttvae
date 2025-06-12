@@ -36,4 +36,4 @@ seed: 42
 
 optimize: False
 n_trials: 25
-optuna_supported_datagen_methods: ["ctgan", "tvae", "copulagan", "tabmt", "ttvae", "ttvae_csag", "ttvae_tbs", "cttvae", "cttvae_tbs"]
+optuna_supported_datagen_methods: ["ctgan", "tvae", "copulagan", "tabmt", "ttvae", "ttvae_tbs", "cttvae", "cttvae_tbs"]
