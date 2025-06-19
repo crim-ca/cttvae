@@ -22,6 +22,8 @@ original_order: ['Month', 'WeekOfMonth', 'DayOfWeek', 'Make', 'AccidentArea',
 conditional_column: "FraudFound_P"
 conditional_value: 1
 
+problem_type: {"Classification": "FraudFound_P"}
+
 splits:
   train:
     path: train_vehicle_insurance_claim.csv

@@ -84,6 +84,7 @@ class GaussianMultinomialDiffusion(torch.nn.Module):
 
         self.num_numerical_features = num_numerical_features
         self.num_classes = num_classes # it as a vector [K1, K2, ..., Km]
+        self.d_in = self.num_numerical_features + int(np.sum(self.num_classes))
         self.num_classes_expanded = torch.from_numpy(
             np.concatenate([num_classes[i].repeat(num_classes[i]) for i in range(len(num_classes))])
         ).to(device)
@@ -665,6 +666,12 @@ class GaussianMultinomialDiffusion(torch.nn.Module):
             noise = torch.randn_like(x_num)
             x_num_t = self.gaussian_q_sample(x_num, t, noise=noise)
         if x_cat.shape[1] > 0:
+            num_num_features = self.num_numerical_features  # or however it's defined in your class
+            x_cat = x[:, num_num_features:].long()
+            for i in range(x_cat.shape[1]):
+                max_val = x_cat[:, i].max().item()
+                assert max_val < self.num_classes[i], f"[ERROR] Column {i} has value {max_val} >= num_classes {self.num_classes[i]}"
+
             log_x_cat = index_to_log_onehot(x_cat.long(), self.num_classes)
             log_x_cat_t = self.q_sample(log_x_start=log_x_cat, t=t)
         
@@ -955,9 +962,13 @@ class GaussianMultinomialDiffusion(torch.nn.Module):
     def sample_ddim(self, num_samples, steps = 1000):
         b = num_samples
         device = self.log_alpha.device
-        z_norm = torch.randn((b, self.num_numerical_features), device=device)
+        # print(f"[DEBUG] d_in: {self.d_in}, sum(num_classes): {sum(self.num_classes)}")
+        # z_norm = torch.randn((b, self.num_numerical_features), device=device)
+        z_norm = torch.randn((b, self.d_in - sum(self.num_classes)), device=device)
+        # print(f"[DEBUG] z_norm shape: {z_norm.shape}")
 
-        has_cat = self.num_classes[0] != 0
+        # has_cat = self.num_classes[0] != 0
+        has_cat = sum(self.num_classes) > 0
         log_z = torch.zeros((b, 0), device=device).float()
         if has_cat:
             uniform_logits = torch.zeros((b, len(self.num_classes_expanded)), device=device)
@@ -980,7 +991,10 @@ class GaussianMultinomialDiffusion(torch.nn.Module):
                 t_prev = torch.full((b,), timesteps[i+1], device=device, dtype=torch.long)
             else:
                 t_prev = torch.full((b,), 0, device=device, dtype=torch.long)
-                
+            # print("[DEBUG] z_norm shape:", z_norm.shape)
+            # print("[DEBUG] log_z shape:", log_z.shape)
+            # print("[DEBUG] total input shape:", torch.cat([z_norm, log_z], dim=1).shape)
+            # print("[DEBUG] expected d_in:", self.d_in)
             model_out = self._denoise_fn(
                 torch.cat([z_norm, log_z], dim=1).float(),
                 t
@@ -1004,9 +1018,13 @@ class GaussianMultinomialDiffusion(torch.nn.Module):
     def sample(self, num_samples):
         b = num_samples
         device = self.log_alpha.device
-        z_norm = torch.randn((b, self.num_numerical_features), device=device)
+        # print(f"[DEBUG] d_in: {self.d_in}, sum(num_classes): {sum(self.num_classes)}")
+        # z_norm = torch.randn((b, self.num_numerical_features), device=device)
+        z_norm = torch.randn((b, self.d_in - sum(self.num_classes)), device=device)
+        # print(f"[DEBUG] z_norm shape: {z_norm.shape}")
 
-        has_cat = self.num_classes[0] != 0
+        # has_cat = self.num_classes[0] != 0
+        has_cat = sum(self.num_classes) > 0
         log_z = torch.zeros((b, 0), device=device).float()
         if has_cat:
             uniform_logits = torch.zeros((b, len(self.num_classes_expanded)), device=device)
@@ -1016,6 +1034,10 @@ class GaussianMultinomialDiffusion(torch.nn.Module):
         for i in reversed(range(0, self.num_timesteps)):
             # print(f'Sample timestep {i:4d}', end='\r')
             t = torch.full((b,), i, device=device, dtype=torch.long)
+            # print("[DEBUG] z_norm shape:", z_norm.shape)
+            # print("[DEBUG] log_z shape:", log_z.shape)
+            # print("[DEBUG] total input shape:", torch.cat([z_norm, log_z], dim=1).shape)
+            # print("[DEBUG] expected d_in:", self.d_in)
             model_out = self._denoise_fn(
                 torch.cat([z_norm, log_z], dim=1).float(),
                 t

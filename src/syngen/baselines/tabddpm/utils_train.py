@@ -6,7 +6,7 @@ import src.syngen.baselines.tabddpm.src.data
 from torch.utils.data import Dataset
 
 
-class TabularDataset(Dataset):
+class TabularDataset(Datasets):
     def __init__(self, X_num, X_cat):
         self.X_num = X_num
         self.X_cat = X_cat
@@ -87,69 +87,143 @@ def concat_y_to_X(X, y):
     return np.concatenate([y.reshape(-1, 1), X], axis=1)
 
 
+# def make_dataset(
+#     data_path: str,
+#     T: Transformations,
+#     task_type,
+#     change_val: bool,
+#     concat = True,
+# ):
+
+#     # classification
+#     if task_type == 'binclass' or task_type == 'multiclass':
+#         X_cat = {} if os.path.exists(os.path.join(data_path, 'X_cat_train.npy'))  else None
+#         X_num = {} if os.path.exists(os.path.join(data_path, 'X_num_train.npy')) else None
+#         y = {} if os.path.exists(os.path.join(data_path, 'y_train.npy')) else None
+
+#         for split in ['train', 'test']:
+#             X_num_t, X_cat_t, y_t = read_pure_data(data_path, split)
+#             if X_num is not None:
+#                 X_num[split] = X_num_t
+#             if X_cat is not None:
+#                 if concat:
+#                     X_cat_t = concat_y_to_X(X_cat_t, y_t)
+#                 X_cat[split] = X_cat_t  
+#             if y is not None:
+#                 y[split] = y_t
+#     else:
+#         # regression
+#         X_cat = {} if os.path.exists(os.path.join(data_path, 'X_cat_train.npy')) else None
+#         X_num = {} if os.path.exists(os.path.join(data_path, 'X_num_train.npy')) else None
+#         y = {} if os.path.exists(os.path.join(data_path, 'y_train.npy')) else None
+
+#         for split in ['train', 'test']:
+#             X_num_t, X_cat_t, y_t = src.read_pure_data(data_path, split)
+
+#             if X_num is not None:
+#                 if concat:
+#                     X_num_t = concat_y_to_X(X_num_t, y_t)
+#                 X_num[split] = X_num_t
+#             if X_cat is not None:
+#                 X_cat[split] = X_cat_t
+#             if y is not None:
+#                 y[split] = y_t
+
+#     info = src.load_json(os.path.join(data_path, 'info.json'))
+
+#     D = src.Dataset(
+#         X_num,
+#         X_cat,
+#         y,
+#         y_info={},
+#         task_type=src.TaskType(info['task_type']),
+#         n_classes=info.get('n_classes')
+#     )
+
+#     if change_val:
+#         D = src.change_val(D)
+
+#     # def categorical_to_idx(feature):
+#     #     unique_categories = np.unique(feature)
+#     #     idx_mapping = {category: index for index, category in enumerate(unique_categories)}
+#     #     idx_feature = np.array([idx_mapping[category] for category in feature])
+#     #     return idx_feature
+
+#     # for split in ['train', 'val', 'test']:
+#     # D.y[split] = categorical_to_idx(D.y[split].squeeze(1))
+
+#     return src.transform_dataset(D, T, None)
+
+
 def make_dataset(
     data_path: str,
     T: Transformations,
-    task_type,
+    task_type: str,
     change_val: bool,
-    concat = True,
+    concat: bool = True,
+    categorical_columns: Optional[List[str]] = None,
+    target_column: Optional[str] = None,
 ):
+    assert target_column is not None, "target_column must be specified."
+    print("[DEBUG] Received categorical_columns:", categorical_columns)
+    print("[DEBUG] Received target_column:", target_column)
+    
 
-    # classification
-    if task_type == 'binclass' or task_type == 'multiclass':
-        X_cat = {} if os.path.exists(os.path.join(data_path, 'X_cat_train.npy'))  else None
-        X_num = {} if os.path.exists(os.path.join(data_path, 'X_num_train.npy')) else None
-        y = {} if os.path.exists(os.path.join(data_path, 'y_train.npy')) else None
+    # Load full CSV (already pre-split upstream)
+    df = pd.read_csv(data_path)
 
-        for split in ['train', 'test']:
-            X_num_t, X_cat_t, y_t = src.read_pure_data(data_path, split)
-            if X_num is not None:
-                X_num[split] = X_num_t
-            if X_cat is not None:
-                if concat:
-                    X_cat_t = concat_y_to_X(X_cat_t, y_t)
-                X_cat[split] = X_cat_t  
-            if y is not None:
-                y[split] = y_t
+    y_split = df[target_column].values
+    feature_cols = [col for col in df.columns if col != target_column]
+    print("[DEBUG] categorical_columns:", categorical_columns)
+
+    if categorical_columns:
+        cat_cols = categorical_columns
+        num_cols = [col for col in feature_cols if col not in cat_cols]
     else:
-        # regression
-        X_cat = {} if os.path.exists(os.path.join(data_path, 'X_cat_train.npy')) else None
-        X_num = {} if os.path.exists(os.path.join(data_path, 'X_num_train.npy')) else None
-        y = {} if os.path.exists(os.path.join(data_path, 'y_train.npy')) else None
+        cat_cols = []
+        num_cols = feature_cols
 
-        for split in ['train', 'test']:
-            X_num_t, X_cat_t, y_t = src.read_pure_data(data_path, split)
+    X_cat_split = df[cat_cols].astype(str).values if cat_cols else None
+    X_num_split = df[num_cols].values if num_cols else None
 
-            if X_num is not None:
-                if concat:
-                    X_num_t = concat_y_to_X(X_num_t, y_t)
-                X_num[split] = X_num_t
-            if X_cat is not None:
-                X_cat[split] = X_cat_t
-            if y is not None:
-                y[split] = y_t
+    if concat and task_type in ["binclass", "multiclass"] and X_cat_split is not None:
+        X_cat_split = concat_y_to_X(X_cat_split, y_split)
 
-    info = src.load_json(os.path.join(data_path, 'info.json'))
+    # Wrap into Datasets format (one split only)
+    X_cat = {"train": X_cat_split}
+    X_num = {"train": X_num_split}
+    y = {"train": y_split}
 
-    D = src.Dataset(
-        X_num,
-        X_cat,
-        y,
+    info = {
+        'task_type': task_type,
+        'n_classes': int(np.max(y_split)) + 1 if task_type in ['binclass', 'multiclass'] else None
+    }
+
+    D = Datasets(
+        X_num=X_num,
+        X_cat=X_cat,
+        y=y,
         y_info={},
-        task_type=src.TaskType(info['task_type']),
-        n_classes=info.get('n_classes')
+        task_type=TaskType(info['task_type']),
+        n_classes=info.get('n_classes'),
     )
 
     if change_val:
-        D = src.change_val(D)
+        D = change_value(D)
 
-    # def categorical_to_idx(feature):
-    #     unique_categories = np.unique(feature)
-    #     idx_mapping = {category: index for index, category in enumerate(unique_categories)}
-    #     idx_feature = np.array([idx_mapping[category] for category in feature])
-    #     return idx_feature
+    print(f"[DEBUG] X_cat is None? -> {X_cat['train'] is None}")
+    result = transform_dataset(D, T, None)
+    if result is None:
+        raise RuntimeError("[DEBUG] transform_dataset returned None!")
 
-    # for split in ['train', 'val', 'test']:
-    # D.y[split] = categorical_to_idx(D.y[split].squeeze(1))
+    print(f"[DEBUG] transform_dataset returned type: {type(result)}")
+    print(f"[DEBUG] result.X_cat is None? {result.X_cat is None}")
+    print(f"[DEBUG] result.X_num is None? {result.X_num is None}")
+    # print(f"[DEBUG] result.X_num shape: {result.X_num.shape if result.X_num is not None else None}")
+    print(f"[DEBUG] result.y is None? {result.y is None}")
+    print("[DEBUG] Keys in result.X_cat:", list(result.X_cat.keys()) if result.X_cat else "X_cat is None")
 
-    return src.transform_dataset(D, T, None)
+    # print(f"[DEBUG] After transform: D.X_cat['train'] is None? -> {result.X_cat['train'] is None}")
+    return result
+    # return transform_dataset(D, T, None)
+

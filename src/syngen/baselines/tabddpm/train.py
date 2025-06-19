@@ -123,58 +123,152 @@ class Trainer:
             # end_time = time.time()
             # print('Time: ', end_time - start_time)
 
+# def train(
+#     model_save_path,
+#     real_data_path,
+#     steps = 1000,
+#     lr = 0.002,
+#     weight_decay = 1e-4,
+#     batch_size = 1024,
+#     task_type = 'binclass',
+#     model_type = 'mlp',
+#     model_params = None,
+#     num_timesteps = 1000,
+#     gaussian_loss_type = 'mse',
+#     scheduler = 'cosine',
+#     T_dict = None,
+#     # num_numerical_features = 0,
+#     device = torch.device('cuda:0'),
+#     seed = 0,
+#     change_val = False
+# ):
+#     real_data_path = os.path.normpath(real_data_path)
+
+#     # zero.improve_reproducibility(seed)
+
+#     T = Transformations(**T_dict)
+
+
+#     dataset = make_dataset(
+#         real_data_path,
+#         T,
+#         task_type = task_type,
+#         change_val = False,
+#     )
+
+#     K = np.array(dataset.get_category_sizes('train'))
+#     if len(K) == 0 or T_dict['cat_encoding'] == 'one-hot':
+#         K = np.array([0])
+
+#     num_numerical_features = dataset.X_num['train'].shape[1] if dataset.X_num is not None else 0
+#     d_in = np.sum(K) + num_numerical_features
+#     model_params['d_in'] = d_in
+#     print(d_in)
+    
+#     print(model_params)
+#     model = get_model(
+#         model_type,
+#         model_params,
+#         num_numerical_features,
+#         category_sizes=dataset.get_category_sizes('train')
+#     )
+#     model.to(device)
+
+#     print(model)
+
+#     train_loader = prepare_fast_dataloader(dataset, split='train', batch_size=batch_size)
+
+#     diffusion = GaussianMultinomialDiffusion(
+#         num_classes=K,
+#         num_numerical_features=num_numerical_features,
+#         denoise_fn=model,
+#         gaussian_loss_type=gaussian_loss_type,
+#         num_timesteps=num_timesteps,
+#         scheduler=scheduler,
+#         device=device
+#     )
+
+#     num_params = sum(p.numel() for p in diffusion.parameters())
+#     print("the number of parameters", num_params)
+    
+
+#     diffusion.to(device)
+
+#     diffusion.train()
+
+#     trainer = Trainer(
+#         diffusion,
+#         train_loader,
+#         lr=lr,
+#         weight_decay=weight_decay,
+#         steps=steps,
+#         model_save_path=model_save_path,
+#         device=device
+#     )
+#     trainer.run_loop()
+
+#     if not os.path.exists(model_save_path):
+#         os.makedirs(model_save_path)
+
+#     torch.save(diffusion._denoise_fn.state_dict(), os.path.join(model_save_path, 'model.pt'))
+#     torch.save(trainer.ema_model.state_dict(), os.path.join(model_save_path, 'model_ema.pt'))
+
+#     trainer.loss_history.to_csv(os.path.join(model_save_path, 'loss.csv'), index=False)
+
 def train(
     model_save_path,
     real_data_path,
-    steps = 1000,
-    lr = 0.002,
-    weight_decay = 1e-4,
-    batch_size = 1024,
-    task_type = 'binclass',
-    model_type = 'mlp',
-    model_params = None,
-    num_timesteps = 1000,
-    gaussian_loss_type = 'mse',
-    scheduler = 'cosine',
-    T_dict = None,
-    # num_numerical_features = 0,
-    device = torch.device('cuda:0'),
-    seed = 0,
-    change_val = False
+    steps=1000,
+    lr=0.002,
+    weight_decay=1e-4,
+    batch_size=1024,
+    task_type='binclass',
+    model_type='mlp',
+    model_params=None,
+    num_timesteps=1000,
+    gaussian_loss_type='mse',
+    scheduler='cosine',
+    T_dict=None,
+    device=torch.device('cuda:0'),
+    seed=0,
+    change_val=False,
+    categorical_columns=None,
+    target_column=None,
 ):
-    real_data_path = os.path.normpath(real_data_path)
-
-    # zero.improve_reproducibility(seed)
+    assert categorical_columns is not None and target_column is not None
 
     T = Transformations(**T_dict)
 
-
     dataset = make_dataset(
-        real_data_path,
-        T,
-        task_type = task_type,
-        change_val = False,
+        data_path=real_data_path,
+        T=T,
+        task_type=task_type,
+        change_val=change_val,
+        categorical_columns=categorical_columns,
+        target_column=target_column,
     )
 
-    K = np.array(dataset.get_category_sizes('train'))
-    if len(K) == 0 or T_dict['cat_encoding'] == 'one-hot':
-        K = np.array([0])
+    # K = np.array(dataset.get_category_sizes('train'))
+    # if len(K) == 0 or T_dict['cat_encoding'] == 'one-hot':
+    #     K = np.array([0])
+    print("[DEBUG] dataset.X_cat keys:", list(dataset.X_cat.keys()) if dataset.X_cat else None)
+    print("[DEBUG] dataset.get_category_sizes('train'):", dataset.get_category_sizes('train'))
 
-    num_numerical_features = dataset.X_num['train'].shape[1] if dataset.X_num is not None else 0
+    K = np.array(dataset.get_category_sizes('train'))
+    if K is None or len(K) == 0:
+        raise ValueError("[ERROR] No valid category sizes were found. Check if categorical columns were encoded correctly.")
+
+
+    num_numerical_features = dataset.X_num['train'].shape[1] if dataset.X_num['train'] is not None else 0
     d_in = np.sum(K) + num_numerical_features
-    model_params['d_in'] = d_in
-    print(d_in)
-    
-    print(model_params)
+    model_params['d_in'] = int(d_in)
+
     model = get_model(
         model_type,
         model_params,
         num_numerical_features,
         category_sizes=dataset.get_category_sizes('train')
-    )
-    model.to(device)
-
-    print(model)
+    ).to(device)
 
     train_loader = prepare_fast_dataloader(dataset, split='train', batch_size=batch_size)
 
@@ -186,13 +280,7 @@ def train(
         num_timesteps=num_timesteps,
         scheduler=scheduler,
         device=device
-    )
-
-    num_params = sum(p.numel() for p in diffusion.parameters())
-    print("the number of parameters", num_params)
-    
-
-    diffusion.to(device)
+    ).to(device)
 
     diffusion.train()
 
@@ -205,12 +293,22 @@ def train(
         model_save_path=model_save_path,
         device=device
     )
+
     trainer.run_loop()
 
-    if not os.path.exists(model_save_path):
-        os.makedirs(model_save_path)
+    os.makedirs(model_save_path, exist_ok=True)
 
     torch.save(diffusion._denoise_fn.state_dict(), os.path.join(model_save_path, 'model.pt'))
     torch.save(trainer.ema_model.state_dict(), os.path.join(model_save_path, 'model_ema.pt'))
-
     trainer.loss_history.to_csv(os.path.join(model_save_path, 'loss.csv'), index=False)
+    metadata = {
+        "category_sizes": dataset.get_category_sizes('train'),
+        "num_numerical_features": num_numerical_features,
+        "d_in": int(d_in)
+    }
+    print(f"[DEBUG] Saving 'category_sizes' to metadata with value: {dataset.get_category_sizes('train')}")
+    print(f"[DEBUG] Saving 'num_numerical_features' to metadata with value: {num_numerical_features}")
+    print(f"[DEBUG] Saving 'd_in' to metadata with value: {int(d_in)}")
+    import json
+    with open(os.path.join(model_save_path, "info.json"), "w") as f:
+        json.dump(metadata, f)

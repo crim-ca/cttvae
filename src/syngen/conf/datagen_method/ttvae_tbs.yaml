@@ -4,7 +4,7 @@ model_filename: ttvae_tbs.pt
 
 # TODO: add time etc
 params:
-  epochs: 10
+  epochs: 300
   batch_size: 64
   verbose: True
   l2scale: 1e-5
@@ -15,5 +15,5 @@ params:
   dim_feedforward: 1028
   dropout: 0.1
   sampling_strategy: 'all' # possible values: 'minority', 'not majority', 'all' or '' (which means all 3)
-  cond_strategy: 'all_categories'
+  cond_strategy: 'specific'
   conditional_column: ${dataset.target_column}

@@ -125,7 +125,7 @@ def log_tvae_metrics(datagen_method, save_path):
 
 
 def log_ctabgan_metrics(datagen_method, save_path):
-    loss_df = datagen_method.get_training_history()
+    loss_df = datagen_method.loss_values
 
     loss_csv_path = os.path.join(save_path, "training_loss.csv")
     loss_df.to_csv(loss_csv_path, index=False)
@@ -193,6 +193,50 @@ def log_transformer_metrics(datagen_method, save_path):
         log_artifact_with_info(pca_plot_path, "Latent space visualization with PCA")
 
 
+def log_tabddpm_metrics(datagen_method, save_path):
+    try:
+        # Use self.training_history instead of datagen_method.model.loss_values
+        loss_df = datagen_method.training_history
+        if loss_df is None or loss_df.empty:
+            _log.warning("No training history found to log.")
+            return
+
+        # Save CSV
+        loss_csv_path = os.path.join(save_path, "training_loss.csv")
+        loss_df.to_csv(loss_csv_path, index=False)
+        log_artifact_with_info(loss_csv_path, "TabDDPM training loss (CSV)")
+
+        # Log metrics per epoch
+        for _, row in loss_df.iterrows():
+            epoch = int(row.get("Epoch", row.name))  # fallback if no "Epoch" col
+            for col in row.index:
+                if col.lower().endswith("loss"):
+                    mlflow.log_metric(col.lower().replace(" ", "_"), row[col], step=epoch)
+
+        # Plot
+        plt.figure(figsize=(8, 5))
+        for col in loss_df.columns:
+            if col.lower().endswith("loss"):
+                plt.plot(loss_df.index, loss_df[col], label=col)
+        plt.xlabel("Epoch")
+        plt.ylabel("Loss")
+        plt.title("TabDDPM Training Losses")
+        plt.legend()
+        plt.tight_layout()
+        loss_plot_path = os.path.join(save_path, "loss_plot.png")
+        plt.savefig(loss_plot_path)
+        log_artifact_with_info(loss_plot_path, "TabDDPM training loss plot")
+        plt.close()
+
+        # No .model.latent_space or .get_loss_values_plot in TabDDPMGenerator
+        # If added in future, can use getattr with fallback
+
+    except Exception as e:
+        _log.warning(f"Could not log TabDDPM training metrics: {e}")
+
+
+
+
 def log_training_experiment(cfg:Config, datagen_method):
     """
     Logs for data generation methods training.
@@ -223,7 +267,7 @@ def log_training_experiment(cfg:Config, datagen_method):
         model_dir = os.path.join(cfg.paths.datagen_methods_dir, f"{cfg.datagen_method.name}/{cfg.dataset.name}")
         os.makedirs(model_dir, exist_ok=True)
         model_path = os.path.join(model_dir, f"{cfg.datagen_method.model_filename}")
-        if hasattr(datagen_method.model, "save"):
+        if hasattr(datagen_method, "model") and hasattr(datagen_method.model, "save"):
             datagen_method.model.save(model_path)
         else:
             datagen_method.save(model_path)
@@ -252,6 +296,8 @@ def log_training_experiment(cfg:Config, datagen_method):
             log_tvae_metrics(datagen_method, model_dir)
         elif cfg.datagen_method.name == "ctabgan":
             log_ctabgan_metrics(datagen_method, model_dir)
+        elif cfg.datagen_method.name == "tabddpm":
+            log_tabddpm_metrics(datagen_method, model_dir)
         else:
             log_transformer_metrics(datagen_method, model_dir)
 

@@ -3,7 +3,7 @@ name: tabddpm
 model_filename: tabddpm.pt
 
 params:
-  num_noise_steps: 50
+  num_noise_steps: 400
   beta_start: 0.0001
   beta_end: 0.02
   lr: 0.001
@@ -16,3 +16,4 @@ params:
   random_state: 42
   batch_size: 128
   sampling_strategy: "all"
+  real_data_path: ${paths.processed_data_dir}/${dataset.splits.train.path}

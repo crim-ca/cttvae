@@ -8,6 +8,8 @@ original_order: ['age', 'workclass', 'fnlwgt', 'education', 'marital.status', 'o
 conditional_column: "income"
 conditional_value: 1
 
+problem_type: {"Classification": "income"}
+
 splits:
   train:
     path: train_adult.csv

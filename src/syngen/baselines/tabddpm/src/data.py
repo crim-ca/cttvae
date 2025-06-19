@@ -49,13 +49,21 @@ class StandardScaler1d(StandardScaler):
         return super().inverse_transform(X[:, None], *args, **kwargs).squeeze(1)
 
 
+# def get_category_sizes(X: Union[torch.Tensor, np.ndarray]) -> List[int]:
+#     XT = X.T.cpu().tolist() if isinstance(X, torch.Tensor) else X.T.tolist()
+#     return [len(set(x)) for x in XT]
+# def get_category_sizes(X: Union[torch.Tensor, np.ndarray]) -> List[int]:
+#     if isinstance(X, torch.Tensor):
+#         X = X.cpu().numpy()
+#     return [int(X[:, i].max()) + 1 for i in range(X.shape[1])]
 def get_category_sizes(X: Union[torch.Tensor, np.ndarray]) -> List[int]:
     XT = X.T.cpu().tolist() if isinstance(X, torch.Tensor) else X.T.tolist()
-    return [len(set(x)) for x in XT]
+    return [int(np.max(x)) + 1 for x in XT]  # <-- FIXED
+
 
 
 @dataclass(frozen=False)
-class Dataset:
+class Datasets:
     X_num: Optional[ArrayDict]
     X_cat: Optional[ArrayDict]
     y: ArrayDict
@@ -64,7 +72,7 @@ class Dataset:
     n_classes: Optional[int]
 
     @classmethod
-    def from_dir(cls, dir_: Union[Path, str]) -> 'Dataset':
+    def from_dir(cls, dir_: Union[Path, str]) -> 'Datasets':
         dir_ = Path(dir_)
         splits = [k for k in ['train', 'test'] if dir_.joinpath(f'y_{k}.npy').exists()]
 
@@ -78,7 +86,7 @@ class Dataset:
             info = util.load_json(dir_ / 'info.json')
         else:
             info = None
-        return Dataset(
+        return Datasets(
             load('X_num') if dir_.joinpath('X_num_train.npy').exists() else None,
             load('X_cat') if dir_.joinpath('X_cat_train.npy').exists() else None,
             load('y'),
@@ -146,7 +154,7 @@ class Dataset:
             part_metrics['score'] = score_sign * part_metrics[score_key]
         return metrics
 
-def change_val(dataset: Dataset, val_size: float = 0.2):
+def change_value(dataset: Datasets, val_size: float = 0.2):
     # should be done before transformations
 
     y = np.concatenate([dataset.y['train'], dataset.y['val']], axis=0)
@@ -172,7 +180,7 @@ def change_val(dataset: Dataset, val_size: float = 0.2):
 
     return dataset
 
-def num_process_nans(dataset: Dataset, policy: Optional[NumNanPolicy]) -> Dataset:
+def num_process_nans(dataset: Datasets, policy: Optional[NumNanPolicy]) -> Datasets:
 
     assert dataset.X_num is not None
     nan_masks = {k: np.isnan(v) for k, v in dataset.X_num.items()}
@@ -296,12 +304,19 @@ def cat_encode(
         ).fit(X['train'])
         encoder = make_pipeline(oe)
         encoder.fit(X['train'])
+        # X = {k: encoder.transform(v) for k, v in X.items()}
+        # max_values = X['train'].max(axis=0)
+        # for part in X.keys():
+        #     if part == 'train': continue
+        #     for column_idx in range(X[part].shape[1]):
+        #         X[part][X[part][:, column_idx] == unknown_value, column_idx] = (
+        #             max_values[column_idx] + 1
+        #         )
         X = {k: encoder.transform(v) for k, v in X.items()}
         max_values = X['train'].max(axis=0)
         for part in X.keys():
-            if part == 'train': continue
             for column_idx in range(X[part].shape[1]):
-                X[part][X[part][:, column_idx] == unknown_value, column_idx] = (
+                X[part][X[part][:, column_idx] > max_values[column_idx], column_idx] = (
                     max_values[column_idx] + 1
                 )
         if return_encoder:
@@ -312,7 +327,7 @@ def cat_encode(
 
     elif encoding == 'one-hot':
         ohe = sklearn.preprocessing.OneHotEncoder(
-            handle_unknown='ignore', sparse=False, dtype=np.float32 # type: ignore[code]
+            handle_unknown='ignore', sparse_output=False, dtype=np.float32 # type: ignore[code]
         )
         encoder = make_pipeline(ohe)
 
@@ -366,11 +381,11 @@ class Transformations:
 
 
 def transform_dataset(
-    dataset: Dataset,
+    dataset: Datasets,
     transformations: Transformations,
     cache_dir: Optional[Path],
     return_transforms: bool = False
-) -> Dataset:
+) -> Datasets:
     # WARNING: the order of transformations matters. Moreover, the current
     # implementation is not ideal in that sense.
     if cache_dir is not None:
@@ -428,12 +443,13 @@ def transform_dataset(
         )
 
         if is_num:
-            X_num = (
-                X_cat
-                if X_num is None
-                else {x: np.hstack([X_num[x], X_cat[x]]) for x in X_num}
-            )
-            X_cat = None
+            # X_num = (
+            #     X_cat
+            #     if X_num is None
+            #     else {x: np.hstack([X_num[x], X_cat[x]]) for x in X_num}
+            # )
+            # X_cat = None
+            pass
 
         
     y, y_info = build_target(dataset.y, transformations.y_policy, dataset.task_type)
@@ -453,14 +469,14 @@ def build_dataset(
     path: Union[str, Path],
     transformations: Transformations,
     cache: bool
-) -> Dataset:
+) -> Datasets:
     path = Path(path)
-    dataset = Dataset.from_dir(path)
+    dataset = Datasets.from_dir(path)
     return transform_dataset(dataset, transformations, path if cache else None)
 
 
 def prepare_tensors(
-    dataset: Dataset, device: Union[str, torch.device]
+    dataset: Datasets, device: Union[str, torch.device]
 ) -> Tuple[Optional[TensorDict], Optional[TensorDict], TensorDict]:
     X_num, X_cat, Y = (
         None if x is None else {k: torch.as_tensor(v) for k, v in x.items()}
@@ -483,7 +499,7 @@ def prepare_tensors(
 
 class TabDataset(torch.utils.data.Dataset):
     def __init__(
-        self, dataset : Dataset, split : Literal['train', 'val', 'test']
+        self, dataset : Datasets, split : Literal['train', 'val', 'test']
     ):
         super().__init__()
         
@@ -510,7 +526,7 @@ class TabDataset(torch.utils.data.Dataset):
         return x.float(), out_dict
 
 def prepare_dataloader(
-    dataset : Dataset,
+    dataset : Datasets,
     split : str,
     batch_size: int,
 ):
@@ -526,7 +542,7 @@ def prepare_dataloader(
         yield from loader
 
 def prepare_torch_dataloader(
-    dataset : Dataset,
+    dataset : Datasets,
     split : str,
     shuffle : bool,
     batch_size: int,
@@ -549,7 +565,7 @@ def dataset_from_csv(paths : Dict[str, str], cat_features, target, T):
             X_cat[split] = df[cat_features].to_numpy().astype(str)
         X_num[split] = df.drop(cat_features + [target], axis=1).to_numpy().astype(float)
 
-    dataset = Dataset(X_num, X_cat, y, {}, None, len(np.unique(y['train'])))
+    dataset = Datasets(X_num, X_cat, y, {}, None, len(np.unique(y['train'])))
     return transform_dataset(dataset, T, None)
 
 class FastTensorDataLoader:
@@ -598,18 +614,24 @@ class FastTensorDataLoader:
         return self.n_batches
 
 def prepare_fast_dataloader(
-    D : Dataset,
+    D : Datasets,
     split : str,
     batch_size: int
 ):
    
-    X = torch.from_numpy(np.concatenate([D.X_num[split], D.X_cat[split]], axis=1)).float()
+    # X = torch.from_numpy(np.concatenate([D.X_num[split], D.X_cat[split]], axis=1)).float()
+    if D.X_cat is not None:
+        X = np.concatenate([D.X_num[split], D.X_cat[split]], axis=1)
+    else:
+        X = D.X_num[split]
+    X = torch.from_numpy(X).float()
+
     dataloader = FastTensorDataLoader(X, batch_size=batch_size, shuffle=(split=='train'))
     while True:
         yield from dataloader
 
 def prepare_fast_torch_dataloader(
-    D : Dataset,
+    D : Datasets,
     split : str,
     batch_size: int
 ):
@@ -628,7 +650,7 @@ def round_columns(X_real, X_synth, columns):
         X_synth[:, col] = uniq[dist.argmin(axis=1)]
     return X_synth
 
-def concat_features(D : Dataset):
+def concat_features(D : Datasets):
     if D.X_num is None:
         assert D.X_cat is not None
         X = {k: pd.DataFrame(v, columns=range(D.n_features)) for k, v in D.X_cat.items()}
@@ -669,16 +691,64 @@ def concat_to_pd(X_num, X_cat, y):
             pd.DataFrame(y, columns=['y'])
         ], axis=1)
 
-def read_pure_data(path, split='train'):
-    y = np.load(os.path.join(path, f'y_{split}.npy'), allow_pickle=True)
-    X_num = None
-    X_cat = None
-    if os.path.exists(os.path.join(path, f'X_num_{split}.npy')):
-        X_num = np.load(os.path.join(path, f'X_num_{split}.npy'), allow_pickle=True)
-    if os.path.exists(os.path.join(path, f'X_cat_{split}.npy')):
-        X_cat = np.load(os.path.join(path, f'X_cat_{split}.npy'), allow_pickle=True)
+# def read_pure_data(path, split='train'):
+#     y = np.load(os.path.join(path, f'y_{split}.npy'), allow_pickle=True)
+#     X_num = None
+#     X_cat = None
+#     if os.path.exists(os.path.join(path, f'X_num_{split}.npy')):
+#         X_num = np.load(os.path.join(path, f'X_num_{split}.npy'), allow_pickle=True)
+#     if os.path.exists(os.path.join(path, f'X_cat_{split}.npy')):
+#         X_cat = np.load(os.path.join(path, f'X_cat_{split}.npy'), allow_pickle=True)
+
+#     return X_num, X_cat, y
+
+# def read_pure_data(csv_path, categorical_columns=None, target_column=None):
+#     df = pd.read_csv(csv_path)
+
+#     if target_column is None:
+#         raise ValueError("target_column must be provided to extract target labels")
+
+#     y = df[target_column].values
+
+#     feature_cols = [col for col in df.columns if col != target_column]
+    
+#     X_cat = df[categorical_columns].values if categorical_columns else None
+#     X_num = df[[col for col in feature_cols if col not in (categorical_columns or [])]].values if feature_cols else None
+
+#     return X_num, X_cat, y
+
+
+def read_pure_data(csv_path, categorical_columns=None, target_column=None):
+    """
+    Reads a CSV file and splits it into numerical, categorical, and target arrays.
+
+    Parameters:
+    - csv_path: str — path to CSV file
+    - categorical_columns: list[str] — list of categorical column names
+    - target_column: str — name of the target column
+
+    Returns:
+    - X_num: np.ndarray or None
+    - X_cat: np.ndarray or None
+    - y: np.ndarray
+    """
+    df = pd.read_csv(csv_path)
+
+    if target_column is None:
+        raise ValueError("target_column must be specified.")
+
+    y = df[target_column].values
+
+    feature_cols = [col for col in df.columns if col != target_column]
+    cat_cols = categorical_columns or []
+    num_cols = [col for col in feature_cols if col not in cat_cols]
+
+    X_cat = df[cat_cols].values if cat_cols else None
+    X_num = df[num_cols].values if num_cols else None
 
     return X_num, X_cat, y
+
+
 
 def read_changed_val(path, val_size=0.2):
     path = Path(path)

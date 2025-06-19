@@ -9,6 +9,8 @@ original_order: ['Type', 'Air temperature', 'Process temperature', 'Rotational s
 conditional_column: "Target"
 conditional_value: 1
 
+problem_type: {"Classification": "Target"}
+
 splits:
   train:
     path: train_machine_predictive_maintenance.csv

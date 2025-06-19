@@ -12,6 +12,8 @@ original_order: ['ID', 'LIMIT_BAL', 'SEX', 'EDUCATION', 'MARRIAGE', 'AGE', 'PAY_
 conditional_column: "default.payment.next.month"
 conditional_value: 1
 
+problem_type: {"Classification": "default.payment.next.month"}
+
 splits:
   train:
     path: train_default_cc.csv

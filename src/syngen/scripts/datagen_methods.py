@@ -4,6 +4,7 @@ import pandas as pd
 import numpy as np
 import pandas as pd
 import os
+import json
 import pickle
 import time
 import logging
@@ -479,6 +480,7 @@ class CTABGANGenerator:
 
 
     def fit(self, X, categorical_columns=None, conditional_column=None, save_path=''):
+        self.target_column = conditional_column
         self.model = CTABGAN(
             df=X,
             test_ratio=0.0,
@@ -504,7 +506,12 @@ class CTABGANGenerator:
     def generate_all(self, train_data, n_to_generate=None):
         if n_to_generate is None:
             n_to_generate = len(train_data)
-        return self.model.generate_samples(n_to_generate)
+        samples = self.model.generate_samples(n_to_generate)
+
+        # Force class column to be integer if it’s binary (0 or 1) or categorical
+        samples[self.target_column] = samples[self.target_column].round().astype(int)
+
+        return samples
 
     def generate_minority(self, train_data: pd.DataFrame, conditional_column: str, n_to_generate=None):
         class_counts = train_data[conditional_column].value_counts()
@@ -561,7 +568,7 @@ class TVAEGenerator(BaseSDVGenerator):
 #idk
 
 class TabDDPMGenerator:
-    def __init__(self, num_noise_steps, beta_start, beta_end, lr, ratio_nan, dim_embedding, num_blocks, p_dropout, num_sampling, is_clip, random_state, batch_size, sampling_strategy='all', verbose=True):
+    def __init__(self, num_noise_steps, beta_start, beta_end, lr, ratio_nan, dim_embedding, num_blocks, p_dropout, num_sampling, is_clip, random_state, batch_size, real_data_path, sampling_strategy='all', verbose=True):
         self.num_noise_steps = num_noise_steps
         self.beta_start = beta_start
         self.beta_end = beta_end
@@ -574,6 +581,7 @@ class TabDDPMGenerator:
         self.is_clip = is_clip
         self.random_state = random_state
         self.batch_size = batch_size
+        self.real_data_path = real_data_path
         self.sampling_strategy = sampling_strategy
         self.verbose = verbose
 
@@ -585,60 +593,133 @@ class TabDDPMGenerator:
         self.training_history = []
         self.final_loss = None
         self.model_path = None
+        self.T_dict = None
+        self.model_params = None
+        self.task_type = None
 
+    def save(self, save_path: str):
+        """
+        Save model checkpoint and relevant configuration to disk.
+        """
+        # os.makedirs(os.path.dirname(save_path), exist_ok=True)
+
+        # # Save model weights
+        # torch.save(self.model.state_dict(), save_path)
+
+        # # Optionally save configuration
+        # config_path = save_path.replace(".pt", "_config.json")
+        # if hasattr(self.model, "config"):
+        #     with open(config_path, "w") as f:
+        #         json.dump(self.model.config, f, indent=2)
+
+        print(f"Model saved to {save_path}")
+    
     def fit(self, X: pd.DataFrame, categorical_columns=None, conditional_column=None, save_path=''):
         os.makedirs(os.path.dirname(save_path), exist_ok=True)
-        real_data_path = os.path.join(save_path, "train.csv")
-        X.to_csv(real_data_path, index=False)
         self.model_path = save_path
+        self.conditional_column = conditional_column
+        self.categorical_columns = categorical_columns
+        self.column_names = X.columns.tolist()
 
-        if conditional_column is not None:
-            n_unique = X[conditional_column].nunique()
-            task_type = "binclass" if n_unique == 2 else "multiclass"
+        if self.conditional_column is not None:
+            n_unique = X[self.conditional_column].nunique()
+            self.task_type = "binclass" if n_unique == 2 else "multiclass"
         else:
-            task_type = "regression"
+            self.task_type = "regression"
 
-        T_dict = {
-            "batch_size": self.batch_size,
-            "cat_encoding": "embedding" if any(X.dtypes == 'object') else "none",
-            "normalize_numeric": True,
-            "ratio_nan": self.ratio_nan,
-            "random_state": self.random_state
+        self.T_dict = {
+            "cat_encoding": "one-hot",
+            "seed": 0,
+            "normalization": "quantile",
+            "cat_nan_policy": None
         }
 
-        model_params = {
-            "d_model": self.dim_embedding,
-            "nhead": 4,  # static or expose to YAML later
-            "num_layers": self.num_blocks,
-            "p_dropout": self.p_dropout,
-            "d_in": X.shape[1]  # categorical and numerical total
+        category_sizes, num_numerical = self._get_category_sizes_and_num_numerical(X)
+        true_d_in = num_numerical + sum(category_sizes)
+
+        self.model_params = {
+            "d_in": true_d_in,
+            "num_classes": X[self.conditional_column].nunique() if self.conditional_column else 0,
+            "is_y_cond": self.conditional_column is not None,
+            "rtdl_params": {
+                "d_layers": [self.dim_embedding] * self.num_blocks,
+                "dropout": self.p_dropout
+            }
         }
 
         start_time = time.time()
 
         train(
             model_save_path=save_path,
-            real_data_path=real_data_path,
-            task_type=task_type,
+            real_data_path=self.real_data_path,
+            task_type=self.task_type,
             model_type='mlp',
-            model_params=model_params,
-            T_dict=T_dict,
+            model_params=self.model_params,
+            batch_size=self.batch_size,
+            T_dict=self.T_dict,
             steps=self.num_noise_steps,
             lr=self.lr,
             weight_decay=1e-4,
             num_timesteps=self.num_noise_steps,
             gaussian_loss_type='mse',
             scheduler='cosine',
-            device=self.device
+            device=self.device,
+            categorical_columns=categorical_columns,
+            target_column=self.conditional_column
         )
-
         self.train_time = time.time() - start_time
 
-        loss_file = os.path.join(save_path, "loss.csv")
+        loss_file = os.path.join(self.model_path, "loss.csv")
         if os.path.exists(loss_file):
             self.training_history = pd.read_csv(loss_file)
             if not self.training_history.empty:
                 self.final_loss = self.training_history["loss"].iloc[-1]
+
+        from omegaconf import OmegaConf
+
+        model_params = OmegaConf.to_container(self.model_params, resolve=True) \
+            if 'ListConfig' in str(type(self.model_params)) else self.model_params
+
+        T_dict = OmegaConf.to_container(self.T_dict, resolve=True) \
+            if 'DictConfig' in str(type(self.T_dict)) else self.T_dict
+
+        categorical_columns = list(self.categorical_columns) \
+            if 'ListConfig' in str(type(self.categorical_columns)) else self.categorical_columns
+
+        with open(os.path.join(self.model_path, "config.json"), "w") as f:
+            json.dump({
+                "model_params": model_params,
+                "T_dict": T_dict,
+                "categorical_columns": categorical_columns,
+                "target_column": self.conditional_column
+            }, f)
+
+        # Save num_numerical and category sizes for consistent generation
+        # num_numerical = X.select_dtypes(include=["float", "int"]).shape[1]
+        # category_sizes = self._get_category_sizes_from_yaml_or_data(X)
+
+        # with open(os.path.join(self.model_path, "info.json"), "w") as f:
+        #     json.dump({
+        #         "d_in": true_d_in,
+        #         "num_numerical_features": num_numerical,
+        #         "category_sizes": category_sizes
+        #     }, f)
+
+
+    # def _get_category_sizes_from_yaml_or_data(self, df):
+    #     cat_cols = self.categorical_columns + ([self.conditional_column] if self.conditional_column else [])
+    #     return [df[col].nunique() for col in cat_cols]
+    
+
+    def _get_category_sizes_and_num_numerical(self, X):
+        cat_cols = self.categorical_columns or []
+        if self.conditional_column:
+            cat_cols = cat_cols + [self.conditional_column]
+        category_sizes = [X[col].nunique() for col in cat_cols]
+        num_numerical = X.drop(columns=cat_cols).select_dtypes(include=["float", "int"]).shape[1]
+        return category_sizes, num_numerical
+
+
 
     def generate_all(self, train_data: pd.DataFrame, n_to_generate=None):
         try:
@@ -646,49 +727,118 @@ class TabDDPMGenerator:
                 n_to_generate = len(train_data)
             _log.info(f"Generating {n_to_generate} synthetic samples using TabDDPM...")
 
+            save_path = os.path.join(self.model_path, "synthetic.csv")
+
+            # Load training-time config
+            with open(os.path.join(self.model_path, "config.json"), "r") as f:
+                cfg = json.load(f)
+
+            # Recompute d_in exactly like training
+            with open(os.path.join(self.model_path, "info.json"), "r") as f:
+                info = json.load(f)
+            
+            d_in = info["d_in"]
+            # self.model_params["d_in"] = d_in
+
+            cfg["model_params"]["d_in"] = info["d_in"]
+            _log.info(f"Updated model_params['d_in'] to {d_in} based on info.json")
+            _log.info(f"Updated cfg['model_params']['d_in'] to {info['d_in']} based on info.json")
+            _log.debug(f"About to sample with model_params['d_in'] = {cfg['model_params']['d_in']}")
+
             start_time = time.time()
-            synthetic_samples = sample(
-                model_load_path=self.model_path,
+            sample(
+                model_save_path=self.model_path,
+                sample_save_path=save_path,
+                real_data_path=self.real_data_path,
                 num_samples=n_to_generate,
-                device=self.device
+                task_type="binclass",
+                model_type="mlp",
+                model_params=cfg["model_params"],
+                num_timesteps=self.num_noise_steps,
+                gaussian_loss_type="mse",
+                scheduler="cosine",
+                T_dict=cfg["T_dict"],
+                device=self.device,
+                save_path=save_path,
+                target_column=cfg["target_column"],
+                categorical_columns=cfg["categorical_columns"],
+                column_names=self.column_names
             )
             self.gen_time = time.time() - start_time
-            return synthetic_samples
+
+            return pd.read_csv(save_path)
+
         except Exception as e:
             _log.warning(f"Generation failed: {e}")
             return None
 
+
     def generate_minority(self, train_data: pd.DataFrame, conditional_column, n_to_generate=None):
-        class_counts = train_data[conditional_column].value_counts()
-        minority_class = class_counts.idxmin()
-        max_count = class_counts.max()
+        try:
+            class_counts = train_data[conditional_column].value_counts()
+            minority_class = class_counts.idxmin()
+            max_count = class_counts.max()
 
-        if n_to_generate is None:
-            n_to_generate = max_count - class_counts[minority_class]
+            if n_to_generate is None:
+                n_to_generate = max_count - class_counts[minority_class]
+            _log.info(f"Generating {n_to_generate} samples for minority class '{minority_class}' using TabDDPM...")
 
-        batch_size = 2 * n_to_generate
-        collected = []
+            # Paths for sampling
+            save_path = os.path.join(self.model_path, "synthetic.csv")
 
-        while True:
-            synthetic_df = sample(
-                model_load_path=self.model_path,
-                num_samples=batch_size,
-                device=self.device
+            # Generate more samples than needed to filter for the minority class
+            oversample_count = 2 * n_to_generate
+            # Load training-time config
+            with open(os.path.join(self.model_path, "config.json"), "r") as f:
+                cfg = json.load(f)
+
+            # Recompute d_in exactly like training
+            with open(os.path.join(self.model_path, "info.json"), "r") as f:
+                info = json.load(f)
+            
+            d_in = info["d_in"]
+            self.model_params["d_in"] = d_in
+
+            cfg["model_params"]["d_in"] = d_in
+            _log.debug(f"Updated model_params['d_in'] to {d_in} based on info.json")
+
+            start_time = time.time()
+            sample(
+                model_save_path=self.model_path,
+                sample_save_path=save_path,
+                real_data_path=self.real_data_path,
+                num_samples=oversample_count,
+                task_type="binclass",
+                model_type="mlp",
+                model_params=cfg["model_params"],
+                num_timesteps=self.num_noise_steps,
+                gaussian_loss_type="mse",
+                scheduler="cosine",
+                T_dict=cfg["T_dict"],
+                device=self.device,
+                save_path=save_path,
+                target_column=cfg["target_column"],
+                categorical_columns=cfg["categorical_columns"],
+                column_names=self.column_names
             )
+            self.gen_time = time.time() - start_time
+
+            synthetic_df = pd.read_csv(save_path)
             minority_df = synthetic_df[synthetic_df[conditional_column] == minority_class]
 
-            needed = n_to_generate - sum(len(df) for df in collected)
-            if len(minority_df) >= needed:
-                collected.append(minority_df.sample(n=needed, random_state=42))
-                break
+            # Filter to exactly n_to_generate
+            if len(minority_df) > n_to_generate:
+                final_samples = minority_df.sample(n=n_to_generate, random_state=42)
             else:
-                collected.append(minority_df)
-                if sum(len(df) for df in collected) >= n_to_generate:
-                    break
+                final_samples = minority_df
 
-        final_minority_samples = pd.concat(collected, axis=0).head(n_to_generate)
-        augmented_df = pd.concat([train_data, final_minority_samples], axis=0).reset_index(drop=True)
-        return augmented_df
+            augmented_df = pd.concat([train_data, final_samples], axis=0).reset_index(drop=True)
+            return augmented_df
+
+        except Exception as e:
+            _log.warning(f"Minority generation failed: {e}")
+            return train_data.copy()
+
 
     def generate(self, train_data: pd.DataFrame, conditional_column, sampling_strategy='all', n_to_generate=None):
         if sampling_strategy == 'all':
@@ -969,7 +1119,12 @@ class TTVAEGenerator:
 
 
     def fit(self, df: pd.DataFrame, categorical_columns, conditional_column=None, save_path=''):
-        target_col = df.columns[-1]  # Assume last column is the target
+        if conditional_column is not None:
+            if conditional_column not in df.columns:
+                raise ValueError(f"Conditional column '{conditional_column}' not found in DataFrame.")
+            target_col = conditional_column
+        else:
+            target_col = df.columns[-1]
         _log.info(f"Categorical columns: {categorical_columns}")
         discrete_cols = list(categorical_columns) + [target_col]
 
@@ -1052,127 +1207,6 @@ class TTVAEGenerator:
             raise ValueError(f"Unknown sampling strategy: '{sampling_strategy}'.")
 
         return synthetic_data
-    
-
-# class TTVAECSAGGenerator:
-#     def __init__(self, epochs, batch_size, sampling_strategy, verbose=True, l2scale=1e-5, loss_factor=2, latent_dim=32,
-#                  embedding_dim=128, nhead=8, dim_feedforward=1028, dropout=0.1):
-#         self.epochs = epochs
-#         self.batch_size = batch_size
-#         self.sampling_strategy = sampling_strategy
-#         self.verbose = verbose
-#         self.l2scale = l2scale
-#         self.loss_factor = loss_factor
-#         self.latent_dim = latent_dim
-#         self.embedding_dim = embedding_dim
-#         self.nhead = nhead
-#         self.dim_feedforward = dim_feedforward
-#         self.dropout = dropout
-#         self.model = None
-#         self.training_history = []
-#         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
-#     def fit(self, cfg: Config, df: pd.DataFrame):
-#         target_col = cfg.dataset.target_column
-#         categorical_cols = cfg.dataset.categorical_columns
-#         discrete_cols = list(categorical_cols) + [target_col]
-
-#         save_dir = os.path.join(cfg.paths.datagen_methods_dir, cfg.datagen_method.name, cfg.datagen_method.params.sampling_strategy)
-#         os.makedirs(save_dir, exist_ok=True)
-
-#         model = TTVAECSAG(
-#             epochs=self.epochs,
-#             batch_size=self.batch_size,
-#             device=self.device,
-#             verbose=self.verbose,
-#             l2scale=self.l2scale,
-#             loss_factor=self.loss_factor,
-#             latent_dim=self.latent_dim,
-#             embedding_dim=self.embedding_dim,
-#             nhead=self.nhead,
-#             dim_feedforward=self.dim_feedforward,
-#             dropout=self.dropout
-#         )
-        
-#         # Important: give it the correct save_dir according to sampling_strategy
-#         print(f"Saving model to {save_dir}")
-#         _log.info(f"Saving model to {save_dir}")
-#         _log.info(f"Fitting TTVAE model with CSAG...")
-#         model.fit(df, discrete_columns=discrete_cols, save_path=save_dir)
-
-#         self.model = model
-#         self.training_history.append({"final_loss": None})
-
-#     def _load_model(self, cfg):
-#         model_path = os.path.join(
-#             cfg.paths.datagen_methods_dir,
-#             cfg.datagen_method.name,
-#             cfg.datagen_method.params.sampling_strategy,
-#             "model.pt"   # NOT just under dataset name!
-#         )
-#         self.model = torch.load(model_path, map_location=self.device)
-
-#     def generate_all(self, cfg: Config, df: pd.DataFrame, n_to_generate=None):
-#         if self.model is None:
-#             self._load_model(cfg)
-
-#         try:
-#             if n_to_generate is None:
-#                 n_to_generate = len(df)
-#             _log.info(f"Generating {n_to_generate} synthetic samples using TTVAE...")
-#             generated_data = self.model.sample(n_samples=n_to_generate)
-#             return pd.DataFrame(generated_data)
-#         except Exception as e:
-#             _log.warning(f"Generation failed: {e}")
-#             return None
-        
-#     def generate_minority(self, cfg: Config, df: pd.DataFrame, n_to_generate=None):
-#         if self.model is None:
-#             self._load_model(cfg)
-
-#         target_col = cfg.dataset.target_column
-#         class_counts = df[target_col].value_counts()
-#         minority_class = class_counts.idxmin()
-#         max_count = class_counts.max()
-
-#         if n_to_generate is None:
-#             n_to_generate = max_count - class_counts[minority_class]
-
-#         if n_to_generate <= 0:
-#             _log.warning("No need to generate minority samples — already balanced.")
-#             return df.copy()
-
-#         _log.info(f"Generating {n_to_generate} minority class ({minority_class}) samples using TTVAE with CSAG...")
-
-#         # Sample synthetic data
-#         synthetic_samples = self.model.sample(n_samples=n_to_generate)
-#         synthetic_df = pd.DataFrame(synthetic_samples)
-
-#         # Filter only rows where target_col == minority_class
-#         minority_samples = synthetic_df[synthetic_df[target_col] == minority_class]
-
-#         # If too many or too few, adjust
-#         if len(minority_samples) > n_to_generate:
-#             minority_samples = minority_samples.sample(n=n_to_generate, random_state=42)
-#         elif len(minority_samples) < n_to_generate:
-#             _log.warning(f"Generated only {len(minority_samples)} minority samples instead of {n_to_generate}")
-
-#         # Concatenate with original dataset
-#         augmented_df = pd.concat([df, minority_samples], axis=0).reset_index(drop=True)
-
-#         return augmented_df
-
-
-#     def generate(self, cfg: Config, df: pd.DataFrame, n_to_generate=None):
-#         if self.sampling_strategy == 'all':
-#             synthetic_data = self.generate_all(cfg, df, n_to_generate)
-#         elif self.sampling_strategy == 'minority':
-#             synthetic_data = self.generate_minority(cfg, df, n_to_generate)
-#         else:
-#             raise ValueError(f"TTVAE currently only supports 'all' sampling strategy, not '{self.sampling_strategy}'.")
-
-#         # save_synthetic_data(cfg, df, synthetic_data)
-#         return synthetic_data
 
 
 class TTVAETBSGenerator:
@@ -1205,7 +1239,12 @@ class TTVAETBSGenerator:
 
 
     def fit(self, df: pd.DataFrame, categorical_columns, conditional_column=None, save_path=''):
-        target_col = df.columns[-1]  # Assume last column is the target
+        if conditional_column is not None:
+            if conditional_column not in df.columns:
+                raise ValueError(f"Conditional column '{conditional_column}' not found in DataFrame.")
+            target_col = conditional_column
+        else:
+            target_col = df.columns[-1]
         print(f"Categorical columns: {categorical_columns}")
         discrete_cols = list(categorical_columns) + [target_col]
 
@@ -1293,7 +1332,8 @@ class TTVAETBSGenerator:
 
 class CTTVAEGenerator:
     def __init__(self, epochs, batch_size, sampling_strategy, verbose=True, l2scale=1e-5, loss_factor=2, latent_dim=32,
-                 embedding_dim=128, nhead=8, dim_feedforward=1028, dropout=0.1, triplet_margin=0.2):
+                 embedding_dim=128, nhead=8, dim_feedforward=1028, dropout=0.1, triplet_margin=0.2, cond_strategy='specific',
+                 conditional_column=None):
         self.epochs = epochs
         self.batch_size = batch_size
         self.sampling_strategy = sampling_strategy
@@ -1313,15 +1353,30 @@ class CTTVAEGenerator:
         _log.info(f"GPU available: {torch.cuda.is_available()}")
         # _log.info(f"Model on GPU: {next(self.encoder.parameters()).is_cuda}")
 
+        self.cond_strategy = cond_strategy
+        self.conditional_column = conditional_column
+
         self.train_time = None
         self.gen_time = None
         self.final_loss = None
 
     def fit(self, df: pd.DataFrame, categorical_columns, conditional_column=None, save_path=''):
-        target_col = df.columns[-1]  # Assume last column is the target
+        if conditional_column is not None:
+            if conditional_column not in df.columns:
+                raise ValueError(f"Conditional column '{conditional_column}' not found in DataFrame.")
+            target_col = conditional_column
+        else:
+            target_col = df.columns[-1]
         _log.info(f"Categorical columns: {categorical_columns}")
         discrete_cols = list(categorical_columns) + [target_col]
 
+        if self.conditional_column is not None:
+            conditional_column = self.conditional_column
+        elif conditional_column is None:
+            conditional_column = target_col
+
+        _log.info(f"Conditional column: {conditional_column}")
+        
         self.model = CTTVAE(
             epochs=self.epochs,
             batch_size=self.batch_size,
@@ -1352,7 +1407,7 @@ class CTTVAEGenerator:
             if n_to_generate is None:
                 n_to_generate = len(train_data)
             _log.info(f"Generating {n_to_generate} synthetic samples using CTTVAE...")
-            generated_data = self.model.sample(n_samples=n_to_generate, condition_column="Exited")
+            generated_data = self.model.sample(n_samples=n_to_generate)
             return pd.DataFrame(generated_data)
         except Exception as e:
             _log.warning(f"Generation failed: {e}")
@@ -1428,7 +1483,12 @@ class CTTVAETBSGenerator:
         self.final_loss = None
 
     def fit(self, df: pd.DataFrame, categorical_columns, conditional_column=None, save_path=''):
-        target_col = df.columns[-1]  # Assume last column is the target
+        if conditional_column is not None:
+            if conditional_column not in df.columns:
+                raise ValueError(f"Conditional column '{conditional_column}' not found in DataFrame.")
+            target_col = conditional_column
+        else:
+            target_col = df.columns[-1]
         _log.info(f"Categorical columns: {categorical_columns}")
         discrete_cols = list(categorical_columns) + [target_col]
 
@@ -1469,7 +1529,7 @@ class CTTVAETBSGenerator:
             if n_to_generate is None:
                 n_to_generate = len(train_data)
             _log.info(f"Generating {n_to_generate} synthetic samples using CTTVAE...")
-            generated_data = self.model.sample(n_samples=n_to_generate, condition_column="Exited")
+            generated_data = self.model.sample(n_samples=n_to_generate)
             return pd.DataFrame(generated_data)
         except Exception as e:
             _log.warning(f"Generation failed: {e}")

@@ -29,6 +29,8 @@ def instantiate_datagen_method(name, params):
         return TVAEGenerator(**params)
     elif name == "copulagan":
         return CopulaGANGenerator(**params)
+    elif name == "tabddpm":
+        return TabDDPMGenerator(**params)
     # elif name == "tabmt":
     #     return TabMTGenerator(**params)
     elif name == "ttvae":
@@ -59,8 +61,16 @@ def optuna_objective_for_generator(trial, cfg: Config, train_data: pd.DataFrame,
     elif method_name in ["tvae"]:
         params["epochs"] = trial.suggest_categorical("epochs", [10, 50, 100, 150])
         params["batch_size"] = trial.suggest_categorical("batch_size", [64, 128, 256, 512])
-    elif method_name in ["ttvae", "ttvae_csag", "ttvae_tbs"]:
+    elif method_name in ["ctabgan"]:
         params["epochs"] = trial.suggest_categorical("epochs", [10, 50, 100, 150])
+        params["batch_size"] = trial.suggest_categorical("batch_size", [64, 128, 256])
+        params["class_dim"] = trial.suggest_categorical("class_dim", [(128, 128, 128), (256, 256, 256, 256)])
+        params["random_dim"] = trial.suggest_categorical("random_dim", [64, 100, 128])
+        params["num_channels"] = trial.suggest_categorical("num_channels", [32, 64, 128])
+        params["l2scale"] = trial.suggest_float("l2scale", 1e-6, 1e-3, log=True)
+        params["lr"] = trial.suggest_float("lr", 1e-4, 1e-2, log=True)
+    elif method_name in ["ttvae", "ttvae_tbs"]:
+        params["epochs"] = trial.suggest_categorical("epochs", [300])
         params["batch_size"] = trial.suggest_categorical("batch_size", [32, 64, 128])
         params["latent_dim"] = trial.suggest_categorical("latent_dim", [16, 32, 64])
         valid_embed_nhead = [(64, 4), (128, 4), (128, 8), (256, 8)]
@@ -70,8 +80,8 @@ def optuna_objective_for_generator(trial, cfg: Config, train_data: pd.DataFrame,
         params.pop("embed_nhead", None)
         params["dim_feedforward"] = trial.suggest_categorical("dim_feedforward", [512, 1024, 2048])
         params["dropout"] = trial.suggest_float("dropout", 0.0, 0.3)
-    elif method_name in ["cttvae", "cttvae_csag", "cttvae_tbs"]:
-        params["epochs"] = trial.suggest_categorical("epochs", [10, 50, 100, 150])
+    elif method_name in ["cttvae", "cttvae_tbs"]:
+        params["epochs"] = trial.suggest_categorical("epochs", [300])
         params["batch_size"] = trial.suggest_categorical("batch_size", [32, 64, 128])
         params["latent_dim"] = trial.suggest_categorical("latent_dim", [16, 32, 64])
         valid_embed_nhead = [(64, 4), (128, 4), (128, 8), (256, 8)]
@@ -82,7 +92,7 @@ def optuna_objective_for_generator(trial, cfg: Config, train_data: pd.DataFrame,
         params["dim_feedforward"] = trial.suggest_categorical("dim_feedforward", [512, 1024, 2048])
         params["dropout"] = trial.suggest_float("dropout", 0.0, 0.3)
         params["triplet_margin"] = trial.suggest_float("triplet_margin", 0.1, 1.0)
-    elif method_name == "tabmt":
+    elif method_name == "tabddpm":
         params["epochs"] = trial.suggest_categorical("epochs", [10, 50, 100, 150])
         params["batch_size"] = trial.suggest_categorical("batch_size", [32, 64, 128])
         params["d_model"] = trial.suggest_categorical("d_model", [64, 128, 256])
@@ -199,7 +209,10 @@ def run_training(cfg:Config) -> None:
         _log.info(train_data[conditional_column].value_counts(normalize=True))
 
         _log.info(f"Synthetic distribution ({strategy}):")
-        _log.info(synthetic_data[conditional_column].value_counts(normalize=True))
+        if synthetic_data is None:
+            _log.warning("No synthetic data was returned.")
+        else:
+            _log.info(synthetic_data[conditional_column].value_counts(normalize=True))
 
         out_dir = os.path.join(cfg.paths.synth_data_dir, cfg.datagen_method.name, strategy)
         os.makedirs(out_dir, exist_ok=True)

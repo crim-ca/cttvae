@@ -4,7 +4,7 @@ model_filename: ctabgan.pkl
 
 # TODO: add time etc
 params:
-  epochs: 5
+  epochs: 3
   batch_size: 128
   categorical_columns: ${dataset.categorical_columns}
   log_columns: []

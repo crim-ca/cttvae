@@ -12,6 +12,8 @@ original_order: ['V1', 'V2', 'V3', 'V4', 'V5', 'V6', 'V7', 'V8', 'V9', 'V10',
 conditional_column: "Class"
 conditional_value: 1
 
+problem_type: {"Classification": "Class"}
+
 splits:
   train:
     path: train_creditcard.csv
