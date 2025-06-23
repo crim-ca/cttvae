@@ -23,7 +23,6 @@ dependencies:
   - python-dotenv
   - tqdm
   - setuptools
-  - pip
   - scikit-learn
   - seaborn
   - matplotlib
@@ -36,20 +35,16 @@ dependencies:
   - openssl
   - conda-forge::category_encoders
   - sdmetrics
-  - xgboost
-  - lightgbm
+  - xgboost=2.1.4
+  # - lightgbm
   - catboost
   - sdv
   - dcor
-  - hyperopt
-  - ctgan
-  - kaleido
+  - python-kaleido
   - icecream
-  - tvae
   - skorch==0.11.0
   - tomli-w==0.4.0
   - tomli==1.2.2
-  - rtdl==0.0.9
   - optuna
   # - category-encoders==2.3.0 # does not exist --> TODO: check how to install
   # - dython==0.5.1 # does not exist --> TODO: check how to install
@@ -60,5 +55,7 @@ dependencies:
   - pip
   - pip:
     - qolmat[pytorch]
+    - lightgbm==4.6.0
+    # - rtdl==0.0.9
   #   - hydra-submitit-launcher
 # prefix: /misc/binscratch/devicmi/mambaforge/envs/syngen-env

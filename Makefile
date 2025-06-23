@@ -39,8 +39,11 @@ update: ## Update the conda environment
 	mamba env update -f environment.yml --prune
 	make lockfile
 
-lockfile: ## Generate a conda environment lock file (for reproducibility)
-	mamba env export --no-builds | head -n -1 > environment.lock.yml
+# lockfile: ## Generate a conda environment lock file (for reproducibility) <-- ERREUR AVEC MAMBA 2.x, ticket ouvert sur github
+# 	mamba env export --no-builds | head -n -1 > environment.lock.yml
+
+lockfile: ## Génère un lockfile reproductible (solution contournement avec conda)
+	conda env export --no-builds | grep -v "^prefix:" > environment.lock.yml
 
 create_env: ## Create a new Conda environment 
 	mamba env create -f environment.yml
