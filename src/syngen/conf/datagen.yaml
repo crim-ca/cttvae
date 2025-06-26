@@ -34,5 +34,5 @@ n_to_generate:
 seed: 42
 
 optimize: True
-n_trials: 20
+n_trials: 25
 optuna_supported_datagen_methods: ["ctgan", "tvae", "copulagan", "ctabgan", "ttvae", "ttvae_tbs", "cttvae", "cttvae_tbs"]

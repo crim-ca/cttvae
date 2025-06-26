@@ -1,3 +1,6 @@
+import random
+import numpy as np
+import torch
 import logging
 import hydra
 from omegaconf import OmegaConf
@@ -9,8 +12,22 @@ from .scripts.preprocess_data import preprocess_data
 
 _log = logging.getLogger(__name__)
 
+
+def set_seed(seed: int = 42):
+
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
+
+
 @hydra.main(version_base=None, config_path='conf', config_name="datagen")
 def run_main(cfg:Config) -> None:
+    # set_seed(cfg.seed)
     training_run_id = None
     gen_time = None
 
@@ -22,7 +39,7 @@ def run_main(cfg:Config) -> None:
         _log.info(f"Training run ID: {training_run_id}")
 
     if (cfg.run_eval):
-        for strategy in ["all", "minority"]:
+        for strategy in ["all"]:
             _log.info(f"Running evaluation for strategy '{strategy}'...")
 
             # Temporarily override sampling_strategy in the config

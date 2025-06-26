@@ -56,13 +56,13 @@ def optuna_objective_for_generator(trial, cfg: Config, train_data: pd.DataFrame,
         pac_batch = trial.suggest_categorical("pac_batch_size", valid_combinations)
         params["pac"] = pac_batch[0]
         params["batch_size"] = pac_batch[1]
-        params["epochs"] = trial.suggest_int("epochs", 50, 150, step=50)
+        params["epochs"] = trial.suggest_int("epochs", 100, 300, step=50)
         params.pop("pac_batch_size", None)
     elif method_name in ["tvae"]:
-        params["epochs"] = trial.suggest_categorical("epochs", [10, 50, 100, 150])
+        params["epochs"] = trial.suggest_categorical("epochs", [100, 150, 300])
         params["batch_size"] = trial.suggest_categorical("batch_size", [64, 128, 256, 512])
     elif method_name in ["ctabgan"]:
-        params["epochs"] = trial.suggest_categorical("epochs", [10, 50, 100, 150])
+        params["epochs"] = trial.suggest_categorical("epochs", [150, 200, 250])
         params["batch_size"] = trial.suggest_categorical("batch_size", [64, 128, 256])
         params["class_dim"] = trial.suggest_categorical("class_dim", [(128, 128, 128), (256, 256, 256, 256)])
         params["random_dim"] = trial.suggest_categorical("random_dim", [64, 100, 128])
@@ -136,7 +136,7 @@ def run_training(cfg:Config) -> None:
 
     if cfg.datagen_method.name in optuna_supported and cfg.optimize:
         _log.info(f"Running Optuna optimization for '{cfg.datagen_method.name}'...")
-        study = optuna.create_study(direction="minimize")
+        study = optuna.create_study(direction="minimize", sampler=optuna.samplers.TPESampler(seed=cfg.seed))
         study.optimize(lambda trial: optuna_objective_for_generator(trial, cfg, train_data, cfg.datagen_method.name), n_trials=cfg.n_trials)
         _log.info("Optuna optimization completed.")
         _log.info(f"Best trial: {study.best_trial.number} with value: {study.best_trial.value}")
@@ -184,7 +184,7 @@ def run_training(cfg:Config) -> None:
         
     # Generate and save synthetic data for both 'all' and 'minority'
     gen_time = {'all': 0, 'minority': 0}
-    for strategy in ["all", "minority"]:
+    for strategy in ["all"]:
         cfg.datagen_method.params.sampling_strategy = strategy
 
         conditional_column = cfg.dataset.conditional_column
@@ -193,6 +193,7 @@ def run_training(cfg:Config) -> None:
             _log.warning(f"No conditional column specified for '{strategy}' sampling strategy. Defaulting to target column '{conditional_column}'.")
 
         _log.info(f"Generating synthetic data using '{cfg.datagen_method.name}' with strategy='{strategy}'...")
+        _log.info(f"Using seed {cfg.seed} for reproducibility.")
         start_time_generation = time.time()
 
         synthetic_data = datagen_method.generate(

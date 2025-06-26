@@ -4,9 +4,11 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 import torch
 import logging
+import random
 import os
 import joblib
 import optuna
+import torch
 import hydra
 import pickle
 from omegaconf import DictConfig as Config
@@ -148,7 +150,7 @@ def optuna_objective(trial, model_name, X_train, y_train, X_test, y_test):
 
 
 def optimize_model(model_name, X_train, y_train, X_test, y_test, n_trials=30):
-    study = optuna.create_study(direction="maximize")
+    study = optuna.create_study(direction="maximize", sampler=optuna.samplers.TPESampler(seed=42))
     study.optimize(lambda trial: optuna_objective(trial, model_name, X_train, y_train, X_test, y_test), n_trials=n_trials)
     return study.best_trial.params
 
