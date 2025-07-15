@@ -17,8 +17,8 @@ from sklearn.decomposition import PCA
 import plotly.express as px
 import plotly.graph_objects as go
 
-from src.syngen.ttvae.util import DataTransformer, reparameterize, _loss_function_MMD, z_gen
-from src.syngen.ttvae.data_sampler import DataSampler
+from src.syngen.baselines.ttvae.util import DataTransformer, reparameterize, _loss_function_MMD, z_gen
+from src.syngen.baselines.ttvae.data_sampler import DataSampler
 
 class Encoder_T(nn.Module):
     def __init__(self, input_dim, latent_dim, embedding_dim, nhead, dim_feedforward=2048, dropout=0.1):

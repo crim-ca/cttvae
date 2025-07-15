@@ -20,7 +20,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 
 from torch.autograd import Variable
-from src.syngen.ttvae.util import DataTransformer, reparameterize, _loss_function_MMD,z_gen # src.syngen.ttvae.
+from src.syngen.baselines.ttvae.util import DataTransformer, reparameterize, _loss_function_MMD,z_gen # src.syngen.ttvae.
 # from ttvae.base import BaseSynthesizer, random_state
 
 
