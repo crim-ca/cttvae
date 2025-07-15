@@ -2,17 +2,17 @@ name: cttvae
 
 model_filename: cttvae.pt
 
-# TODO: add time etc
+
 params:
   epochs: 300
-  batch_size: 64
+  batch_size: 128
   verbose: True
-  sampling_strategy: 'all' # possible values: 'minority', 'not majority', 'all' or '' (which means all 3)
+  sampling_strategy: 'all' # possible values: 'minority' or 'all'
   l2scale: 1e-5
   loss_factor: 2
   latent_dim: 32
-  embedding_dim: 128
-  nhead: 8
-  dim_feedforward: 1028
-  dropout: 0.1
-  triplet_margin: 0.2
+  embedding_dim: 64
+  nhead: 4
+  dim_feedforward: 2048
+  dropout: 0.08047
+  triplet_margin: 0.8673

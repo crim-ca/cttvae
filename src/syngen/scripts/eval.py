@@ -15,7 +15,7 @@ from omegaconf import DictConfig as Config
 from scipy.stats import ks_2samp, gaussian_kde, wasserstein_distance, entropy, chi2_contingency
 from scipy.spatial.distance import cdist, jensenshannon
 from sklearn.metrics import classification_report, balanced_accuracy_score, roc_auc_score, confusion_matrix, pairwise_distances, f1_score
-from sklearn.ensemble import RandomForestClassifier, GradientBoostingClassifier
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.svm import SVC
 from sklearn.neural_network import MLPClassifier
@@ -33,45 +33,25 @@ from sklearn.feature_selection import mutual_info_classif
 
 _log = logging.getLogger(__name__)
 
-# import synthcity
-# print("Synthcity installed successfully:", synthcity.__version__)
 
-# from synthcity.plugins import Plugins
-
-# # List available generative models
-# print(Plugins().list())
+# ------------------ UTILITY EVALUATION FUNCTIONS ------------------ #
 
 
 classifiers_dict = {
     'RandomForest': "RandomForestClassifier",
-    'GradientBoosting': "GradientBoostingClassifier",
-    'LogisticRegression': "LogisticRegression",
-    'SVM': "SVC",
-    'MLP': "MLPClassifier",
     'XGBoost': "XGBClassifier",
     'LightGBM': "LGBMClassifier",
     'CatBoost': "CatBoostClassifier",
+    'LogisticRegression': "LogisticRegression",
+    'SVM': "SVC",
+    'MLP': "MLPClassifier",
 }
-
-# classifiers_dict = {
-#     'RandomForest': RandomForestClassifier(),
-#     'GradientBoosting': GradientBoostingClassifier(),
-#     'LogisticRegression': LogisticRegression(),
-#     'SVM': SVC(),
-#     'MLP': MLPClassifier(),
-#     'XGBoost': XGBClassifier(),
-#     'LightGBM': LGBMClassifier(),
-#     'CatBoost': CatBoostClassifier(),
-# }
-
-
-# ------------------ UTILITY EVALUATION FUNCTION ------------------ #
 
 
 def is_gpu_available():
     return torch.cuda.is_available()
 
-# objective function for Optuna tuning
+
 def optuna_objective(trial, model_name, X_train, y_train, X_test, y_test):
     use_gpu = is_gpu_available()
 
@@ -171,11 +151,10 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
     X_test = test_data.drop(columns=[cfg.dataset.target_column])
     y_test = test_data[cfg.dataset.target_column]
     
-    for name in classifiers: # name in classifiers: # name, clf in classifiers_dict.items():
+    for name, clf in classifiers_dict.items(): # name in classifiers: # name, clf in classifiers_dict.items():
         _log.info(f"Evaluating classifier: {name}") 
         _log.info(f"Optimizing hyperparameters for {name} using Optuna")
         best_params = optimize_model(name, X_real, y_real, X_test, y_test)
-        # best_params_syn = optimize_model(name, X_syn, y_syn, X_test, y_test)
 
         balanced_acc_real_arr = np.zeros(n_runs)
         balanced_acc_syn_arr = np.zeros(n_runs)
@@ -206,14 +185,12 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
         for i in range(n_runs):
             _log.info(f"Run {i + 1}/{n_runs} for {name}")
 
-            # clf_real = clf.__class__(**clf.get_params())
-            clf_real = globals()[classifiers_dict[name]](**best_params)
+            clf_real = globals()[clf](**best_params) # globals()[classifiers_dict[name]](**best_params)
             clf_real.fit(X_real, y_real)
             real_preds = clf_real.predict(X_test)
             real_report = classification_report(y_test, real_preds, output_dict=True)
 
-            # clf_syn = clf.__class__(**clf.get_params())
-            clf_syn = globals()[classifiers_dict[name]](**best_params)
+            clf_syn = globals()[clf](**best_params) # globals()[classifiers_dict[name]](**best_params)
             clf_syn.fit(X_syn, y_syn)
             syn_preds = clf_syn.predict(X_test)
             syn_report = classification_report(y_test, syn_preds, output_dict=True)
@@ -224,15 +201,15 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
             balanced_acc_real_arr[i] = balanced_acc_real
             balanced_acc_syn_arr[i] = balanced_acc_syn
 
-            # if balanced_acc_real > best_balanced_acc_real:
-            #     best_balanced_acc_real = balanced_acc_real
-            #     best_real_cm = confusion_matrix(y_test, real_preds)
-            #     best_real_model = clf_real
+            if balanced_acc_real > best_balanced_acc_real:
+                best_balanced_acc_real = balanced_acc_real
+                best_real_cm = confusion_matrix(y_test, real_preds)
+                best_real_model = clf_real
 
-            # if balanced_acc_syn > best_balanced_acc_syn:
-            #     best_balanced_acc_syn = balanced_acc_syn
-            #     best_syn_cm = confusion_matrix(y_test, syn_preds)
-            #     best_syn_model = clf_syn
+            if balanced_acc_syn > best_balanced_acc_syn:
+                best_balanced_acc_syn = balanced_acc_syn
+                best_syn_cm = confusion_matrix(y_test, syn_preds)
+                best_syn_model = clf_syn
 
             f1_score_real_class0_arr[i] = real_report['0']['f1-score']
             f1_score_real_class1_arr[i] = real_report['1']['f1-score']
@@ -321,128 +298,62 @@ def evaluate_mle(real_data, synthetic_data, test_data, cfg: Config, n_runs=10):
 # ------------------ FIDELITY EVALUATION FUNCTIONS ------------------ #
 
 
-# def compute_kde(data):
-#     kde_dict = {}
-#     for col in data.columns:
-#         kde = gaussian_kde(data[col].dropna())
-#         kde_dict[col] = kde
-#     return kde_dict
-
-
-def compute_jsd(p, q):
-    _log.debug("Computing Jensen-Shannon Divergence...")
-    p = np.array(p)
-    q = np.array(q)
-
-    # To avoid division by zero issues
-    p = np.where(p == 0, 1e-10, p)
-    q = np.where(q == 0, 1e-10, q)
-
-    m = 0.5 * (p + q)
-    return 0.5 * (entropy(p, m) + entropy(q, m))
-
-
-def compute_density_error_WD_JSD(real_data, synthetic_data):
+def compute_density_error_WD_JSD(real_data, synthetic_data, num_columns):
     """
-    Compute column-wise density estimation error using Wasserstein Distance (WD) for numerical
-    columns and the Jensen-Shannon Divergence (JSD) for categorical columns.
+    Compute column-wise density error:
+    - Standardized Wasserstein Distance for numerical columns
+    - Jensen-Shannon Divergence (base 2) for categorical columns
+
+    Returns:
+        avg_wd, avg_jsd
     """
     _log.info("Computing density error with Wasserstein Distance (WD) and Jensen-Shannon Divergence (JSD)...")
 
     errors_wd = []
-    errors_jsd = []
-    
+    jsds = []
     for col in synthetic_data.columns:
-        if str(col).startswith("num"):  # Numeric columns
-            # Wasserstein distance as the density estimation error
-            error = wasserstein_distance(real_data[col], synthetic_data[col])
-            errors_wd.append(error)
+        if col in num_columns:
+            _log.info(f"Computing WD for numerical column: {col}")
+            real_col = real_data[col].dropna()
+            synth_col = synthetic_data[col].dropna()
 
+            # Standardize both columns (z-score)
+            real_std = (real_col - real_col.mean()) / (real_col.std() + 1e-10)
+            synth_std = (synth_col - synth_col.mean()) / (synth_col.std() + 1e-10)
+
+            # Compute WD on standardized columns
+            wd = wasserstein_distance(real_std, synth_std)
+            _log.info(f"WD for numerical column {col}: {wd:.4f}")
+            # wd = wasserstein_distance(real_col, synth_col)
+            errors_wd.append(wd)
         else:
-            real_counts = real_data[col].value_counts(normalize=False)
-            synth_counts = synthetic_data[col].value_counts(normalize=False)
+            _log.info(f"Computing JSD for categorical column: {col}")
+            real_counts = real_data[col].value_counts(normalize=True)
+            synth_counts = synthetic_data[col].value_counts(normalize=True)
 
-            all_categories = set(real_counts.index).union(set(synth_counts.index))
+            all_categories = sorted(set(real_counts.index).union(set(synth_counts.index)))
             real_probs = np.array([real_counts.get(cat, 0) for cat in all_categories])
             synth_probs = np.array([synth_counts.get(cat, 0) for cat in all_categories])
 
-            # error = compute_jsd(real_data[col], synthetic_data[col])
-            error = jensenshannon(real_probs, synth_probs) ** 2
-            errors_jsd.append(error)
+            jsd = jensenshannon(real_probs, synth_probs, base=2.0) #/ np.log(2)
+            jsds.append(jsd)
 
-    avg_error_wd = np.mean(errors_wd) * 100
-    avg_error_jsd = np.mean(errors_jsd) * 100
-    avg_error_both = (np.sum(errors_wd) + np.sum(errors_jsd)) / (len(errors_wd) + len(errors_jsd)) * 100
-    
-    return avg_error_wd, avg_error_jsd, avg_error_both 
+    avg_wd = np.mean(errors_wd) if errors_wd else 0.0
+    avg_jsd = np.mean(jsds) if jsds else 0.0
 
+    _log.info(f"Average WD: {avg_wd:.4f}")
+    _log.info(f"Average JSD: {avg_jsd:.4f}")
 
-def compute_density_error_KST_TVD(real_data, synthetic_data):
-    """
-    Column-wise density estimation error using Kolmogorov-SirnovTest (KST) for numerical
-    columns and the Total Variation Distance (TVD) for categorical columns.
-    """
-    _log.info("Computing density error with Kolmogorov-Smirnov Test (KST) and Total Variation Distance (TVD)...")
-    errors_kst = []
-    errors_tvd = []
-    
-    for col in synthetic_data.columns:
-        if str(col).startswith("num"):  # Numeric columns
-            error = ks_2samp(real_data[col], synthetic_data[col]).statistic
-            errors_kst.append(error)
-        else:
-            real_counts = real_data[col].value_counts(normalize=True)
-            synth_counts = synthetic_data[col].value_counts(normalize=True)
-            all_categories = set(real_counts.index).union(set(synth_counts.index))
-            error = 0.5 * sum(abs(real_counts.get(cat, 0) - synth_counts.get(cat, 0)) for cat in all_categories)
-            errors_tvd.append(error)
-
-    avg_error_kst = np.mean(errors_kst) * 100
-    avg_error_tvd = np.mean(errors_tvd) * 100
-    avg_error_both = (np.sum(errors_kst) + np.sum(errors_tvd)) / (len(errors_kst) + len(errors_tvd)) * 100
-
-    return avg_error_kst, avg_error_tvd, avg_error_both 
+    return avg_wd, avg_jsd
 
 
 def compute_pairwise_correlation_error(real_corr, synthetic_corr):
     _log.info("Computing pairwise correlation error...")
     # error rate for pairwise column correlations
     error_matrix = np.abs(real_corr - synthetic_corr)
-    return error_matrix.mean().mean() * 100
-
-
-def compute_density_error_per_class(real_data, synthetic_data, cfg: Config):
-    """
-    Compute WD and JSD per class between real and synthetic datasets.
-    """
-    _log.info("Computing per-class distribution metrics...")
-    target_col = cfg.dataset.target_column
-    classes = sorted(real_data[target_col].unique())
-    results = []
-
-    for cls in classes:
-        real_subset = real_data[real_data[target_col] == cls]
-        synth_subset = synthetic_data[synthetic_data[target_col] == cls]
-
-        wd, jsd, wd_jsd = compute_density_error_WD_JSD(real_subset, synth_subset)
-        kst, tvd, kst_tvd = compute_density_error_KST_TVD(real_subset, synth_subset)
-
-        results.append({
-            "class": cls,
-            "WD": wd,
-            "JSD": jsd,
-            "WD/JSD": wd_jsd,
-            "KST": kst,
-            "TVD": tvd,
-            "KST/TVD": kst_tvd,
-        })
-
-    df = pd.DataFrame(results)
-    save_path = f"{cfg.paths.results_dir}{cfg.datagen_method.name}/{cfg.dataset.name}/{cfg.datagen_method.params.sampling_strategy}"
-    os.makedirs(os.path.dirname(save_path), exist_ok=True)
-    df.to_csv(f"{save_path}/density_error_per_class.csv", index=False)
-    _log.info(f"Saved per-class metrics to: {save_path}")
-    return save_path
+    mask = np.triu(np.ones(error_matrix.shape), k=1).astype(bool)
+    return error_matrix.where(mask).mean().mean() * 100
+    # return error_matrix.mean().mean() * 100
 
 
 def plot_correlation_error(real_corr, synth_corr, cfg: Config):
@@ -626,22 +537,23 @@ def compute_mixed_correlation(df, numerical_cols, categorical_cols):
 
 def evaluate_correlation(real_data, synthetic_data, cfg: Config):
     _log.info("Evaluating correlation differences between real and synthetic data...")
-    cat_map = {}
+    num_cols = cfg.dataset.numerical_columns
+    cat_cols = cfg.dataset.categorical_columns
     reconstructed_real = real_data.copy()
     reconstructed_synth = synthetic_data.copy()
 
-    for col in cfg.dataset.categorical_columns:
-        prefix = f"cat__{col}_"
-        matching_cols = [c for c in real_data.columns if c.startswith(prefix)]
-        if matching_cols:
-            cat_map[col] = matching_cols
-            reconstructed_real[f"cat__{col}"] = real_data[matching_cols].idxmax(axis=1).str.replace(prefix, '')
-            reconstructed_synth[f"cat__{col}"] = synthetic_data[matching_cols].idxmax(axis=1).str.replace(prefix, '')
-        else:
-            _log.warning(f"No matching one-hot columns found for categorical column {col}")
+    # for col in cfg.dataset.categorical_columns:
+    #     prefix = f"cat__{col}_"
+    #     matching_cols = [c for c in real_data.columns if c.startswith(prefix)]
+    #     if matching_cols:
+    #         cat_map[col] = matching_cols
+    #         reconstructed_real[f"cat__{col}"] = real_data[matching_cols].idxmax(axis=1).str.replace(prefix, '')
+    #         reconstructed_synth[f"cat__{col}"] = synthetic_data[matching_cols].idxmax(axis=1).str.replace(prefix, '')
+    #     else:
+    #         _log.warning(f"No matching one-hot columns found for categorical column {col}")
 
-    num_cols = [f"num__{col}" for col in cfg.dataset.numerical_columns]
-    cat_cols = [f"cat__{col}" for col in cfg.dataset.categorical_columns]
+    # num_cols = [f"num__{col}" for col in cfg.dataset.numerical_columns]
+    # cat_cols = [f"cat__{col}" for col in cfg.dataset.categorical_columns]
     all_cols = num_cols + cat_cols
 
     real_corr_matrix = compute_mixed_correlation(reconstructed_real[all_cols], num_cols, cat_cols)
@@ -660,6 +572,7 @@ def evaluate_correlation(real_data, synthetic_data, cfg: Config):
     error_rate = compute_pairwise_correlation_error(real_corr_matrix, synth_corr_matrix)
     print(f"Pairwise Column Correlation Error: {error_rate:.2f}%")
 
+    corr_error_plot_path = None
     corr_error_plot_path = plot_correlation_error(real_corr_matrix, synth_corr_matrix, cfg)
 
     # compute improvement percentage wrt to baseline error (TBD)
@@ -668,15 +581,6 @@ def evaluate_correlation(real_data, synthetic_data, cfg: Config):
     # print(f"Improvement: {improvement:.1f}% ↓")
 
     return error_rate, corr_error_plot_path
-
-
-def compute_high_density(real_data, synthetic_data, cfg: Config):
-    """
-    Compare the joint distribution of real and synthetic data.
-    alpha-Precision evaluates the fidelity of synthetic data.
-    beta-Recall evaluates the coverage of the synthetic data (diversity).
-    """
-    pass
 
 
 # ------------------ PRIVACY EVALUATION FUNCTIONS ------------------ #
@@ -727,36 +631,6 @@ def compute_dcr_and_nndr(X_real, X_syn, sample_frac=0.15):
 # ------------------ RUN ALL EVALUATION FUNCTIONS ------------------ #
 
 
-def preprocess(cfg: Config, df: pd.DataFrame) -> pd.DataFrame:
-    df = df.dropna()
-    X = df.drop(columns=[cfg.dataset.target_column])
-    y = df[cfg.dataset.target_column]
-
-    preprocessor = ColumnTransformer(
-        transformers=[
-            ('num', StandardScaler(), list(cfg.dataset.numerical_columns)),
-            ('cat', OneHotEncoder(handle_unknown='ignore'), list(cfg.dataset.categorical_columns))
-        ],
-        remainder='passthrough',
-    )
-
-    X_processed = preprocessor.fit_transform(X)
-    print("X_processed shape:", X_processed.shape)
-
-    # Convert the processed data back to a DataFrame
-    feature_names = preprocessor.get_feature_names_out()
-    print("feature_names length:", len(feature_names))
-    # print("feature_names sample:", feature_names)
-    print("Final X_processed shape:", X_processed.shape)
-    print("Type of X_processed:", type(X_processed))
-    # assert X_processed.shape[1] == len(feature_names), "Feature count mismatch!"
-    # X_processed_df = pd.DataFrame(X_processed, columns=feature_names, index=df.index)
-    X_processed_df = pd.DataFrame(X_processed.toarray(), columns=feature_names, index=df.index)
-    X_processed_df[cfg.dataset.target_column] = y  # Add the target column back
-    
-    return X_processed_df
-
-
 def fit_and_save_preprocessor(cfg: Config, df: pd.DataFrame) -> ColumnTransformer:
     df = df.dropna()
     X = df.drop(columns=[cfg.dataset.target_column])
@@ -797,6 +671,7 @@ def transform_with_preprocessor(cfg: Config, df: pd.DataFrame) -> pd.DataFrame:
     return X_processed_df
 
 
+# uncomment line below if running this file directly 
 # @hydra.main(version_base=None, config_path='../conf', config_name="datagen")
 def run_evaluation(cfg: Config, training_run_id = None, gen_time = None):
     _log.info("Starting run_evaluation process...")
@@ -804,36 +679,20 @@ def run_evaluation(cfg: Config, training_run_id = None, gen_time = None):
     real_data = pd.read_csv(f"{cfg.paths.processed_data_dir}{cfg.dataset.splits.train.path}")
     test_data = pd.read_csv(f"{cfg.paths.processed_data_dir}{cfg.dataset.splits.test.path}")
     synthetic_data = pd.read_csv(f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/{cfg.datagen_method.params.sampling_strategy}/{cfg.dataset.synthetic_path}")
-    # print(real_data.columns)
-    # print(synthetic_data.columns)
-    # print(test_data.columns)
+    # synthetic_data = pd.read_csv("/misc/data29-bs/syngen01/mlflow/artifacts/56/c7d007a10d704441b50fe3767f48fc1a/artifacts/synthetic_churn_modelling.csv") 
 
     fit_and_save_preprocessor(cfg, real_data)
 
     real_data_preprocessed = transform_with_preprocessor(cfg, real_data)
     synthetic_data_preprocessed = transform_with_preprocessor(cfg, synthetic_data)
-    test_data = transform_with_preprocessor(cfg, test_data)
+    test_data_preprocessed = transform_with_preprocessor(cfg, test_data)
 
-    dcr_metrics = compute_dcr_and_nndr(
-        X_real=real_data_preprocessed.drop(columns=[cfg.dataset.target_column]),
-        X_syn=synthetic_data_preprocessed.drop(columns=[cfg.dataset.target_column])
-    )
-    _log.info(f"DCR and NNDR metrics: {dcr_metrics}")
+    target_col = cfg.dataset.target_column
+    numerical_columns=cfg.dataset.numerical_columns
+    categorical_columns=cfg.dataset.categorical_columns
 
-    # real_data = preprocess(cfg, real_data)
-    # synthetic_data = preprocess(cfg, synthetic_data)
-    # test_data = preprocess(cfg, test_data)
-    # print(real_data.columns)
-    # print(synthetic_data.columns)
-    # print(test_data.columns)
-
-    # Remove special characters from column names
-    # real_data.columns = real_data.columns.str.replace(r"[\[\]<>]", "", regex=True)
-    # synthetic_data.columns = synthetic_data.columns.str.replace(r"[\[\]<>]", "", regex=True)
-    # test_data.columns = test_data.columns.str.replace(r"[\[\]<>]", "", regex=True)
-
-    # Run evaluation
-    mle_results = evaluate_mle(real_data_preprocessed, synthetic_data_preprocessed, test_data, cfg)
+    # MLE scores
+    mle_results = evaluate_mle(real_data_preprocessed, synthetic_data_preprocessed, test_data_preprocessed, cfg)
     mle_dir = os.path.join(
         cfg.paths.results_dir,
         cfg.datagen_method.name,
@@ -844,37 +703,84 @@ def run_evaluation(cfg: Config, training_run_id = None, gen_time = None):
     mle_results.to_csv(f"{mle_dir}/mle_score.csv", index=True)
     _log.info(f"MLE scores calculated")
 
-    avg_wd, avg_jsd, avg_wd_jsd = compute_density_error_WD_JSD(real_data_preprocessed, synthetic_data_preprocessed)
-    _log.info(f"'WD average (numerical columns)': {avg_wd}, 'JSD average (categorical columns)': {avg_jsd}, 'Average both': {avg_wd_jsd}")
+    # Global privacy metrics
+    dcr_metrics = compute_dcr_and_nndr(
+        X_real=real_data_preprocessed.drop(columns=[target_col]),
+        X_syn=synthetic_data_preprocessed.drop(columns=[target_col])
+    )
+    _log.info(f"DCR and NNDR metrics: {dcr_metrics}")
 
-    avg_kst, avg_tvd, avg_kst_tvd = compute_density_error_KST_TVD(real_data_preprocessed, synthetic_data_preprocessed)
-    _log.info(f"'KST average (numerical columns)': {avg_kst}, 'TVD average (categorical columns)': {avg_tvd}, 'Average both': {avg_kst_tvd}")
+    # real_data = preprocess(cfg, real_data)
+    # synthetic_data = preprocess(cfg, synthetic_data)
+    # test_data = preprocess(cfg, test_data)
 
-    density_err_per_class_path = compute_density_error_per_class(real_data_preprocessed, synthetic_data_preprocessed, cfg)
-    _log.info(f"Per-class density errors saved to: {density_err_per_class_path}")
+    # Per-class DCR/NNDR
+    dcr_nndr_per_class_records = []
+    classes = sorted(real_data[target_col].unique())
+    for cls in classes:
+        real_cls = real_data_preprocessed[real_data_preprocessed[target_col] == cls]
+        synth_cls = synthetic_data_preprocessed[synthetic_data_preprocessed[target_col] == cls]
+
+        if len(real_cls) < 2 or len(synth_cls) < 2:
+            _log.warning(f"Too few samples for class {cls} in '{cfg.dataset.name}' for method '{cfg.datagen_method.name}'. Skipping.")
+            continue
+
+        try:
+            privacy_per_class = compute_dcr_and_nndr(
+                real_cls.drop(columns=[target_col]),
+                synth_cls.drop(columns=[target_col])
+            )
+            dcr_nndr_per_class_records.append({
+                        "class": cls,
+                        **privacy_per_class
+                    })
+        except Exception as e:
+            _log.warning(f"Failed to compute per-class DCR/NNDR for '{cfg.dataset.name}' for method '{cfg.datagen_method.name}'-class{cls}: {e}")
+
+    # Average density errors
+    _log.info("Computing average density errors...")
+    avg_wd, avg_jsd = compute_density_error_WD_JSD(real_data, synthetic_data, numerical_columns)
+    _log.info(f"'WD average (numerical columns)': {avg_wd}, 'JSD average (categorical columns)': {avg_jsd}")
+
+    # density_err_per_class_path = compute_density_error_per_class(real_data_preprocessed, synthetic_data_preprocessed, cfg)
+    # _log.info(f"Per-class density errors saved to: {density_err_per_class_path}")
+
+    # Average density errors per class
+    _log.info("Computing per-class density errors...")
+    wd_jsd_per_class = []
+
+    if target_col in real_data.columns:
+        for cls in sorted(real_data[target_col].unique()):
+            real_cls = real_data[real_data[target_col] == cls]
+            synth_cls = synthetic_data[synthetic_data[target_col] == cls]
+
+            wd, jsd = compute_density_error_WD_JSD(real_cls, synth_cls, numerical_columns)
+            _log.info(f"Class {cls} - WD: {wd:.4f}, JSD: {jsd:.4f}")
+
+            wd_jsd_per_class.append({
+                "class": cls,
+                "WD": wd,
+                "JSD": jsd
+            })
+    else:
+        _log.warning(f"Target column '{target_col}' not found in {cfg.dataset.name}")
 
     ft_distr_path = plot_feature_distributions(real_data, synthetic_data, cfg)
     ft_distr_paths_per_class = plot_feature_distributions_per_class(real_data, synthetic_data, cfg)
 
-    corr_results, matrix_path = evaluate_correlation(real_data_preprocessed, synthetic_data_preprocessed, cfg)
+    corr_results, matrix_path = evaluate_correlation(real_data, synthetic_data, cfg)
     _log.info(f"Correlation Evaluation: {corr_results}")
 
-    # density_results = evaluate_high_density(real_data, synthetic_data)
-    # print("\nHigh-Density Evaluation:\n", density_results)
-
     if (cfg.mlflow):
-        # Log evaluation experiment
+        # Log evaluation experiment to MLflow
         log_eval_experiment(
             cfg=cfg, 
             mle_results=mle_results,
             dcr_metrics=dcr_metrics,
+            dcr_nndr_per_class_records=dcr_nndr_per_class_records,
             avg_wd=avg_wd,
             avg_jsd=avg_jsd,
-            avg_wd_jsd=avg_wd_jsd,
-            avg_kst=avg_kst,
-            avg_tvd=avg_tvd,
-            avg_kst_tvd=avg_kst_tvd,
-            density_err_per_class_path=density_err_per_class_path,
+            wd_jsd_per_class=wd_jsd_per_class,
             corr_results=corr_results,
             matrix_path=matrix_path,
             ft_distr_path=ft_distr_path,

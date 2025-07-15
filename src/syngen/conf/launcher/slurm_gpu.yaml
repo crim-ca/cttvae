@@ -13,10 +13,10 @@ hydra:
     tasks_per_node: 1
     nodes: 1
     mem_gb: 64
-    timeout_min: 4320  # 3 days
+    timeout_min: 7200 # 5 days
     additional_parameters:
       gres: gpu:1
-      partition: ampere_48g
+      partition: ampere_80g
     setup:
       - source ${oc.env:HOME}/.bashrc
       - conda activate ${conda_env}

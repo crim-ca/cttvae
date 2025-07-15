@@ -2,18 +2,18 @@ name: ttvae_tbs
 
 model_filename: ttvae_tbs.pt
 
-# TODO: add time etc
+
 params:
   epochs: 300
-  batch_size: 64
+  batch_size: 128
   verbose: True
   l2scale: 1e-5
   loss_factor: 2
   latent_dim: 32
   embedding_dim: 128
   nhead: 8
-  dim_feedforward: 1028
-  dropout: 0.1
-  sampling_strategy: 'all' # possible values: 'minority', 'not majority', 'all' or '' (which means all 3)
-  cond_strategy: 'all_categories'
+  dim_feedforward: 512
+  dropout: 0.1282623
+  sampling_strategy: 'all' # possible values: 'minority' or 'all'
+  cond_strategy: 'specific' # possible values: 'specific', 'all_categories'
   conditional_column: ${dataset.target_column}

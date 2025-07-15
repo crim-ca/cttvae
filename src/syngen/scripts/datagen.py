@@ -4,6 +4,7 @@ import os
 from omegaconf import DictConfig as Config
 import pandas as pd
 import logging
+import time
 from .my_mlflow import log_training_experiment
 from sklearn.model_selection import train_test_split
 from src.syngen.scripts.datagen_methods import *
@@ -13,36 +14,30 @@ from src.syngen.scripts.utils import save_synthetic_data
 _log = logging.getLogger(__name__)
 
 
-def instantiate_datagen_method(name, params):
+def instantiate_datagen_method(name, params, seed=None):
     # Instantiate corresponding generator method
     if name == "random_oversampling":
-        return RandomOverSampling(**params)
+        return RandomOverSampling(**params, random_state=seed)
     elif name == "smote":
-        return Smote(**params)
+        return Smote(**params, random_state=seed)
     elif name == "smoteenc":
-        return SmoteENC(**params)
+        return SmoteENC(**params, random_state=seed)
     elif name == "ctgan":
-        return CTGANGenerator(**params)
+        return CTGANGenerator(**params, random_state=seed)
     elif name == "ctabgan":
-        return CTABGANGenerator(**params)
+        return CTABGANGenerator(**params, random_state=seed)
     elif name == "tvae":
-        return TVAEGenerator(**params)
+        return TVAEGenerator(**params, random_state=seed)
     elif name == "copulagan":
-        return CopulaGANGenerator(**params)
-    elif name == "tabddpm":
-        return TabDDPMGenerator(**params)
-    # elif name == "tabmt":
-    #     return TabMTGenerator(**params)
+        return CopulaGANGenerator(**params, random_state=seed)
     elif name == "ttvae":
-        return TTVAEGenerator(**params)
-    # elif name == "ttvae_csag":
-    #     return TTVAECSAGGenerator(**params)
+        return TTVAEGenerator(**params, random_state=seed)
     elif name == "ttvae_tbs":
-        return TTVAETBSGenerator(**params)
+        return TTVAETBSGenerator(**params, random_state=seed)
     elif name == "cttvae":
-        return CTTVAEGenerator(**params)
+        return CTTVAEGenerator(**params, random_state=seed)
     elif name == "cttvae_tbs":
-        return CTTVAETBSGenerator(**params)
+        return CTTVAETBSGenerator(**params, random_state=seed)
     else:
         raise ValueError(f"Unknown generator method: {name}")
     
@@ -92,16 +87,10 @@ def optuna_objective_for_generator(trial, cfg: Config, train_data: pd.DataFrame,
         params["dim_feedforward"] = trial.suggest_categorical("dim_feedforward", [512, 1024, 2048])
         params["dropout"] = trial.suggest_float("dropout", 0.0, 0.3)
         params["triplet_margin"] = trial.suggest_float("triplet_margin", 0.1, 1.0)
-    elif method_name == "tabddpm":
-        params["epochs"] = trial.suggest_categorical("epochs", [10, 50, 100, 150])
-        params["batch_size"] = trial.suggest_categorical("batch_size", [32, 64, 128])
-        params["d_model"] = trial.suggest_categorical("d_model", [64, 128, 256])
-        params["nhead"] = trial.suggest_categorical("nhead", [4, 6, 8])
-        params["num_layers"] = trial.suggest_int("num_layers", [1, 4, 6])
     else:
         raise ValueError(f"Optuna tuning not supported for: {method_name}")
 
-    datagen_method = instantiate_datagen_method(name=method_name, params=params)
+    datagen_method = instantiate_datagen_method(name=method_name, params=params, seed=cfg.seed)
 
     # Train model (if applicable)
     if hasattr(datagen_method, "fit"):
@@ -119,6 +108,7 @@ def optuna_objective_for_generator(trial, cfg: Config, train_data: pd.DataFrame,
     return datagen_method.final_loss if hasattr(datagen_method, "final_loss") else 0.0
 
 
+# uncomment line below if running this file directly 
 # @hydra.main(version_base=None, config_path='../conf', config_name="datagen")
 def run_training(cfg:Config) -> None:
 
@@ -150,8 +140,7 @@ def run_training(cfg:Config) -> None:
 
 
     _log.info(f"Using hyperparameters from Optuna: {best_params}")
-    # datagen_method  = instantiate_datagen_method(name=cfg.datagen_method.name, params=cfg.datagen_method.params)
-    datagen_method = instantiate_datagen_method(name=cfg.datagen_method.name, params=best_params)
+    datagen_method = instantiate_datagen_method(name=cfg.datagen_method.name, params=best_params, seed=cfg.seed)
     _log.info(f"Generator method '{cfg.datagen_method.name}' instantiated.")
 
     # Create model save path
@@ -184,41 +173,40 @@ def run_training(cfg:Config) -> None:
         
     # Generate and save synthetic data for both 'all' and 'minority'
     gen_time = {'all': 0, 'minority': 0}
-    for strategy in ["all"]:
-        cfg.datagen_method.params.sampling_strategy = strategy
+    strategy = cfg.datagen_method.params.sampling_strategy
 
-        conditional_column = cfg.dataset.conditional_column
-        if conditional_column is None and strategy != "all":
-            conditional_column = cfg.dataset.target_column
-            _log.warning(f"No conditional column specified for '{strategy}' sampling strategy. Defaulting to target column '{conditional_column}'.")
+    conditional_column = cfg.dataset.conditional_column
+    if conditional_column is None and strategy != "all":
+        conditional_column = cfg.dataset.target_column
+        _log.warning(f"No conditional column specified for '{strategy}' sampling strategy. Defaulting to target column '{conditional_column}'.")
 
-        _log.info(f"Generating synthetic data using '{cfg.datagen_method.name}' with strategy='{strategy}'...")
-        _log.info(f"Using seed {cfg.seed} for reproducibility.")
-        start_time_generation = time.time()
+    _log.info(f"Generating synthetic data using '{cfg.datagen_method.name}' with strategy='{strategy}'...")
+    _log.info(f"Using seed {cfg.seed} for reproducibility.")
+    start_time_generation = time.time()
 
-        synthetic_data = datagen_method.generate(
-            train_data=train_data,
-            conditional_column=conditional_column,
-            sampling_strategy=strategy,
-            n_to_generate=cfg.n_to_generate
-        )
-        datagen_method.gen_time = time.time() - start_time_generation
-        gen_time[strategy] = datagen_method.gen_time
+    synthetic_data = datagen_method.generate(
+        train_data=train_data,
+        conditional_column=conditional_column,
+        sampling_strategy=strategy,
+        n_to_generate=cfg.n_to_generate
+    )
+    datagen_method.gen_time = time.time() - start_time_generation
+    gen_time[strategy] = datagen_method.gen_time
 
-        _log.info(f"'{cfg.datagen_method.name}' synthetic data generated with strategy='{strategy}'.")
-        _log.info("Original distribution:")
-        _log.info(train_data[conditional_column].value_counts(normalize=True))
+    _log.info(f"'{cfg.datagen_method.name}' synthetic data generated with strategy='{strategy}'.")
+    _log.info("Original distribution:")
+    _log.info(train_data[conditional_column].value_counts(normalize=True))
 
-        _log.info(f"Synthetic distribution ({strategy}):")
-        if synthetic_data is None:
-            _log.warning("No synthetic data was returned.")
-        else:
-            _log.info(synthetic_data[conditional_column].value_counts(normalize=True))
+    _log.info(f"Synthetic distribution ({strategy}):")
+    if synthetic_data is None:
+        _log.warning("No synthetic data was returned.")
+    else:
+        _log.info(synthetic_data[conditional_column].value_counts(normalize=True))
 
-        out_dir = os.path.join(cfg.paths.synth_data_dir, cfg.datagen_method.name, strategy)
-        os.makedirs(out_dir, exist_ok=True)
-        file_name = cfg.dataset.synthetic_path
-        save_synthetic_data(synthetic_data, output_dir=out_dir, file_name=file_name)
+    out_dir = os.path.join(cfg.paths.synth_data_dir, cfg.datagen_method.name, strategy)
+    os.makedirs(out_dir, exist_ok=True)
+    file_name = cfg.dataset.synthetic_path
+    save_synthetic_data(synthetic_data, output_dir=out_dir, file_name=file_name)
 
     return training_run_id, gen_time
 

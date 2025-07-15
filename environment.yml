@@ -54,7 +54,7 @@ dependencies:
   # - zerconf # does not exist --> TODO: check how to install
   - pip
   - pip:
-    - qolmat[pytorch]
+    # - qolmat[pytorch]
     - lightgbm==4.6.0
     # - rtdl==0.0.9
   #   - hydra-submitit-launcher

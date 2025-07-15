@@ -4,36 +4,27 @@ import pandas as pd
 import numpy as np
 import pandas as pd
 import random
-import os
-import json
-import pickle
-import time
 import logging
 import torch 
 import torch.nn as nn
 from torch.utils.data import DataLoader, TensorDataset
-from sklearn.preprocessing import LabelEncoder, MinMaxScaler, OneHotEncoder
+from sklearn.preprocessing import  MinMaxScaler, OneHotEncoder
 from sklearn.compose import ColumnTransformer
 from collections import Counter
 from sdv.single_table import CTGANSynthesizer, TVAESynthesizer, CopulaGANSynthesizer
 from src.syngen.baselines.ctabgan.main import CTABGAN
-from src.syngen.baselines.tabddpm.train import *
-from src.syngen.baselines.tabddpm.sample import *
 from sdv.sampling import Condition
 from sdv.metadata import SingleTableMetadata
 from sklearn.neighbors import NearestNeighbors
-from src.syngen.ttvae.tabmt import *
-from src.syngen.ttvae.ttvae import TTVAE
-from src.syngen.ttvae.ttvae_csag import TTVAECSAG
-from src.syngen.ttvae.ttvae_tbs import TTVAETBS
+from src.syngen.baselines.ttvae.ttvae import TTVAE
+from src.syngen.baselines.ttvae.ttvae_tbs import TTVAETBS
 from src.syngen.cttvae.cttvae import CTTVAE
 from src.syngen.cttvae.cttvae_tbs import CTTVAETBS
-from sklearn.preprocessing import LabelEncoder, OneHotEncoder
+from sklearn.preprocessing import OneHotEncoder
 from sklearn.cluster import KMeans
-from torch.utils.data import DataLoader, TensorDataset
 from sklearn.model_selection import train_test_split
 from typing import Tuple 
-import time
+from src.syngen.scripts.utils import set_global_seed
 
 
 _log = logging.getLogger(__name__)
@@ -214,8 +205,8 @@ class SmoteENC(InterpolationMethods):
     def __init__(self, categorical_features, sampling_strategy='minority', random_state=None):
         super().__init__(sampling_strategy, random_state)
         self.categorical_features_names = categorical_features
-        self.categorical_indices = None  # will be inferred later
-        self.sampler = None  # will be initialized later
+        self.categorical_indices = None
+        self.sampler = None
 
     def _fit_sampler(self, X):
         # Convert categorical column names to indices
@@ -280,7 +271,7 @@ class SmoteENC(InterpolationMethods):
 
 class BaseSDVGenerator(ABC):
 
-    def __init__(self, epochs, batch_size, sampling_strategy, pac=None, verbose=True):
+    def __init__(self, epochs, batch_size, sampling_strategy, pac=None, verbose=True, random_state=None):
         self.epochs = epochs
         self.batch_size = batch_size
         self.sampling_strategy = sampling_strategy
@@ -291,7 +282,7 @@ class BaseSDVGenerator(ABC):
         self.gen_time = None
         self.final_loss = None
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self.random_state = 42
+        self.random_state = random_state
 
 
     @abstractmethod
@@ -314,14 +305,8 @@ class BaseSDVGenerator(ABC):
             kwargs["pac"] = self.pac
 
         self.model = model_class(**kwargs)
-        if hasattr(self, "random_state") and self.random_state is not None:
-            random.seed(self.random_state)
-            np.random.seed(self.random_state)
-            torch.manual_seed(self.random_state)
-            if torch.cuda.is_available():
-                torch.cuda.manual_seed_all(self.random_state)
-            torch.backends.cudnn.deterministic = True
-            torch.backends.cudnn.benchmark = False
+        if self.random_state is not None:
+            set_global_seed(self.random_state)
         self.model.fit(X)
 
 
@@ -369,51 +354,6 @@ class BaseSDVGenerator(ABC):
         return None
 
 
-    # def generate_not_majority(self, cfg:Config, train_data):
-    #     """
-    #     Generate synthetic samples for all classes except the majority class, to balance the dataset.
-    #     """
-    #     self.load_model(cfg)
-    #     target_col = cfg.dataset.target_column
-    #     class_counts = train_data[target_col].value_counts()
-    #     max_class = class_counts.idxmax()
-    #     max_count = class_counts[max_class]
-
-    #     balanced_samples = []
-
-    #     for cls in class_counts.index:
-    #         if cls == max_class:
-    #             continue
-
-    #         n_to_generate = max_count - class_counts[cls]
-    #         _log.info(f"Number of samples to generate for class '{cls}': {n_to_generate}")
-
-    #         if n_to_generate > 0:
-    #             try:
-    #                 condition = Condition(
-    #                     column_values={target_col: cls},
-    #                     num_rows=n_to_generate
-    #                 )
-
-    #                 samples = self.model.sample_from_conditions(
-    #                     conditions=[condition]
-    #                 )
-
-    #                 balanced_samples.append(samples)
-
-    #             except Exception as e:
-    #                 _log.warning(f"Conditional generation for class {cls} failed: {e}")
-
-    #     if balanced_samples:
-    #         balanced_df = pd.concat(balanced_samples, axis=0).reset_index(drop=True)
-    #         synthetic_data = pd.concat([train_data, balanced_df], axis=0).reset_index(drop=True)
-    #         synthetic_data_path = os.path.join(cfg.paths.synth_data_dir, f"{cfg.datagen_method.name}/")
-    #         _log.info(f"Partially balanced synthetic data (excluding majority class) saved to: {synthetic_data_path}")
-    #         return synthetic_data
-
-    #     return None
-
-
     def generate_all(self, train_data: pd.DataFrame, n_to_generate=None):
         try:
             if n_to_generate is None:
@@ -426,16 +366,8 @@ class BaseSDVGenerator(ABC):
 
 
     def generate(self, train_data: pd.DataFrame, conditional_column, sampling_strategy='all', n_to_generate=None):
-        # if self.sampling_strategy == '':
-        #     for strat in ['all', 'minority', 'not_majority']:
-        #         synthetic_data = getattr(self, f"generate_{strat}")(cfg, df)
-        #         save_synthetic_data(cfg, df, synthetic_data)
-        #     return None
-
         if sampling_strategy == "minority":
             synthetic_data = self.generate_minority(train_data, conditional_column=conditional_column, n_to_generate=n_to_generate)
-        # elif sampling_strategy == "not majority":
-        #     synthetic_data = self.generate_not_majority(df)
         elif sampling_strategy == "all":
             synthetic_data = self.generate_all(train_data, n_to_generate=n_to_generate)
         else:
@@ -446,8 +378,8 @@ class BaseSDVGenerator(ABC):
 
 class CTGANGenerator(BaseSDVGenerator):
 
-    def __init__(self, epochs, batch_size, sampling_strategy, pac=1, verbose=True):
-        super().__init__(epochs, batch_size, sampling_strategy, pac, verbose)
+    def __init__(self, epochs, batch_size, sampling_strategy, pac=1, verbose=True, random_state=None):
+        super().__init__(epochs, batch_size, sampling_strategy, pac, verbose, random_state)
         self.losses = []
 
     def get_model_class(self):
@@ -461,7 +393,7 @@ class CTGANGenerator(BaseSDVGenerator):
 class CTABGANGenerator:
     def __init__(self, epochs, batch_size, sampling_strategy, verbose=True, l2scale=1e-5, categorical_columns=[],
                 log_columns=[], mixed_columns={}, general_columns=[], non_categorical_columns=[], integer_columns=[],
-                problem_type={}, class_dim=(256, 256, 256, 256), random_dim=100, num_channels=64, lr=2e-4):
+                problem_type={}, class_dim=(256, 256, 256, 256), random_dim=100, num_channels=64, lr=2e-4, random_state=None):
         self.epochs = epochs
         self.batch_size = batch_size
         self.sampling_strategy = sampling_strategy
@@ -488,11 +420,18 @@ class CTABGANGenerator:
         self.gen_time = None
         self.final_loss = None
 
-        self.random_state = 42
+        self.random_state = random_state
 
 
     def fit(self, X, categorical_columns=None, conditional_column=None, save_path=''):
         self.target_column = conditional_column
+        categorical_columns = self.categorical_columns if categorical_columns is None else categorical_columns
+
+        if conditional_column and conditional_column not in categorical_columns:
+            categorical_columns = categorical_columns + [conditional_column]
+
+        self.categorical_columns = categorical_columns
+
         self.model = CTABGAN(
             df=X,
             test_ratio=0.0,
@@ -511,14 +450,8 @@ class CTABGANGenerator:
             epochs=self.epochs,
             lr=self.lr,
         )
-        if hasattr(self, "random_state") and self.random_state is not None:
-            random.seed(self.random_state)
-            np.random.seed(self.random_state)
-            torch.manual_seed(self.random_state)
-            if torch.cuda.is_available():
-                torch.cuda.manual_seed_all(self.random_state)
-            torch.backends.cudnn.deterministic = True
-            torch.backends.cudnn.benchmark = False
+        if self.random_state is not None:
+            set_global_seed(self.random_state)
         self.model.fit()
         self.model.save(save_path)
         self.loss_values = pd.DataFrame(self.model.history)
@@ -529,8 +462,8 @@ class CTABGANGenerator:
             n_to_generate = len(train_data)
         samples = self.model.generate_samples(n_to_generate)
 
-        # Force class column to be integer if it’s binary (0 or 1) or categorical
-        samples[self.target_column] = samples[self.target_column].round().astype(int)
+        print(samples[self.target_column].unique())
+
 
         return samples
 
@@ -563,8 +496,8 @@ class CTABGANGenerator:
 
 class CopulaGANGenerator(BaseSDVGenerator):
 
-    def __init__(self, epochs, batch_size, sampling_strategy, pac=1, verbose=True):
-        super().__init__(epochs, batch_size, sampling_strategy, pac, verbose)
+    def __init__(self, epochs, batch_size, sampling_strategy, pac=1, verbose=True, random_state=None):
+        super().__init__(epochs, batch_size, sampling_strategy, pac, verbose, random_state)
         self.losses = []
     
     def get_model_class(self):
@@ -577,8 +510,8 @@ class CopulaGANGenerator(BaseSDVGenerator):
 
 class TVAEGenerator(BaseSDVGenerator):
 
-    def __init__(self, epochs, batch_size, sampling_strategy, pac=None, verbose=True):
-        super().__init__(epochs, batch_size, sampling_strategy, pac, verbose)
+    def __init__(self, epochs, batch_size, sampling_strategy, pac=None, verbose=True, random_state=None):
+        super().__init__(epochs, batch_size, sampling_strategy, pac, verbose, random_state)
 
     def get_model_class(self):
         return TVAESynthesizer
@@ -590,7 +523,7 @@ class TVAEGenerator(BaseSDVGenerator):
 
 class TTVAEGenerator:
     def __init__(self, epochs, batch_size, sampling_strategy, verbose=True, l2scale=1e-5, loss_factor=2, latent_dim=32,
-                 embedding_dim=128, nhead=8, dim_feedforward=1028, dropout=0.1):
+                 embedding_dim=128, nhead=8, dim_feedforward=1028, dropout=0.1, random_state=None):
         self.epochs = epochs
         self.batch_size = batch_size
         self.sampling_strategy = sampling_strategy
@@ -613,7 +546,7 @@ class TTVAEGenerator:
         self.gen_time = None
         self.final_loss = None
 
-        self.random_state = 42
+        self.random_state = random_state
 
 
     def fit(self, df: pd.DataFrame, categorical_columns, conditional_column=None, save_path=''):
@@ -626,14 +559,8 @@ class TTVAEGenerator:
         _log.info(f"Categorical columns: {categorical_columns}")
         discrete_cols = list(categorical_columns) + [target_col]
 
-        if hasattr(self, "random_state") and self.random_state is not None:
-            random.seed(self.random_state)
-            np.random.seed(self.random_state)
-            torch.manual_seed(self.random_state)
-            if torch.cuda.is_available():
-                torch.cuda.manual_seed_all(self.random_state)
-            torch.backends.cudnn.deterministic = True
-            torch.backends.cudnn.benchmark = False
+        if self.random_state is not None:
+            set_global_seed(self.random_state)
 
         self.model = TTVAE(
             epochs=self.epochs,
@@ -706,11 +633,9 @@ class TTVAEGenerator:
 
 
     def generate(self, train_data: pd.DataFrame, conditional_column, sampling_strategy='all', n_to_generate=None):
-        random.seed(self.random_state)
-        np.random.seed(self.random_state)
-        torch.manual_seed(self.random_state)
-        if torch.cuda.is_available():
-            torch.cuda.manual_seed_all(self.random_state)
+        if self.random_state is not None:
+            set_global_seed(self.random_state)
+            
         if sampling_strategy == 'all':
             synthetic_data = self.generate_all(train_data, n_to_generate=n_to_generate)
         elif sampling_strategy == 'minority':
@@ -723,7 +648,7 @@ class TTVAEGenerator:
 
 class TTVAETBSGenerator:
     def __init__(self, epochs, batch_size, sampling_strategy, verbose=True, l2scale=1e-5, loss_factor=2, latent_dim=32,
-                 embedding_dim=128, nhead=8, dim_feedforward=1028, dropout=0.1, cond_strategy='specific', conditional_column=None):
+                 embedding_dim=128, nhead=8, dim_feedforward=1028, dropout=0.1, cond_strategy='specific', conditional_column=None, random_state=None):
         self.epochs = epochs
         self.batch_size = batch_size
         self.sampling_strategy = sampling_strategy
@@ -748,7 +673,7 @@ class TTVAETBSGenerator:
         self.train_time = None
         self.gen_time = None
         self.final_loss = None
-        self.random_state = 42
+        self.random_state = random_state
 
 
     def fit(self, df: pd.DataFrame, categorical_columns, conditional_column=None, save_path=''):
@@ -761,14 +686,8 @@ class TTVAETBSGenerator:
         print(f"Categorical columns: {categorical_columns}")
         discrete_cols = list(categorical_columns) + [target_col]
 
-        if hasattr(self, "random_state") and self.random_state is not None:
-            random.seed(self.random_state)
-            np.random.seed(self.random_state)
-            torch.manual_seed(self.random_state)
-            if torch.cuda.is_available():
-                torch.cuda.manual_seed_all(self.random_state)
-            torch.backends.cudnn.deterministic = True
-            torch.backends.cudnn.benchmark = False
+        if self.random_state is not None:
+            set_global_seed(self.random_state)
 
         self.model = TTVAETBS(
             epochs=self.epochs,
@@ -842,9 +761,9 @@ class TTVAETBSGenerator:
 
 
     def generate(self, train_data: pd.DataFrame, conditional_column, sampling_strategy='all', n_to_generate=None):
-        random.seed(self.random_state)
-        np.random.seed(self.random_state)
-        torch.manual_seed(self.random_state)
+        if self.random_state is not None:
+            set_global_seed(self.random_state)
+
         if sampling_strategy == 'all':
             synthetic_data = self.generate_all(train_data, n_to_generate=n_to_generate)
         elif sampling_strategy == 'minority':
@@ -858,7 +777,7 @@ class TTVAETBSGenerator:
 class CTTVAEGenerator:
     def __init__(self, epochs, batch_size, sampling_strategy, verbose=True, l2scale=1e-5, loss_factor=2, latent_dim=32,
                  embedding_dim=128, nhead=8, dim_feedforward=1028, dropout=0.1, triplet_margin=0.2, cond_strategy='specific',
-                 conditional_column=None):
+                 conditional_column=None, random_state=None):
         self.epochs = epochs
         self.batch_size = batch_size
         self.sampling_strategy = sampling_strategy
@@ -873,7 +792,7 @@ class CTTVAEGenerator:
         self.triplet_margin = triplet_margin
         self.model = None
         self.training_history = []
-        self.random_state = 42
+        self.random_state = random_state
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         _log.info(f"Using device: {self.device}")
         _log.info(f"GPU available: {torch.cuda.is_available()}")
@@ -903,14 +822,8 @@ class CTTVAEGenerator:
 
         _log.info(f"Conditional column: {conditional_column}")
 
-        if hasattr(self, "random_state") and self.random_state is not None:
-            random.seed(self.random_state)
-            np.random.seed(self.random_state)
-            torch.manual_seed(self.random_state)
-            if torch.cuda.is_available():
-                torch.cuda.manual_seed_all(self.random_state)
-            torch.backends.cudnn.deterministic = True
-            torch.backends.cudnn.benchmark = False
+        if self.random_state is not None:
+            set_global_seed(self.random_state)
         
         self.model = CTTVAE(
             epochs=self.epochs,
@@ -977,9 +890,9 @@ class CTTVAEGenerator:
         return augmented_df
 
     def generate(self, train_data: pd.DataFrame, conditional_column, sampling_strategy='all', n_to_generate=None):
-        random.seed(self.random_state)
-        np.random.seed(self.random_state)
-        torch.manual_seed(self.random_state)
+        if self.random_state is not None:
+            set_global_seed(self.random_state)
+
         if sampling_strategy == 'all':
             synthetic_data = self.generate_all(train_data, n_to_generate)
         elif sampling_strategy == 'minority':
@@ -993,7 +906,7 @@ class CTTVAEGenerator:
 class CTTVAETBSGenerator:
     def __init__(self, epochs, batch_size, sampling_strategy, verbose=True, l2scale=1e-5, loss_factor=2, latent_dim=32,
                  embedding_dim=128, nhead=8, dim_feedforward=1028, dropout=0.1, triplet_margin=0.2, cond_strategy='specific',
-                 conditional_column=None):
+                 conditional_column=None, random_state=None):
         self.epochs = epochs
         self.batch_size = batch_size
         self.sampling_strategy = sampling_strategy
@@ -1008,7 +921,7 @@ class CTTVAETBSGenerator:
         self.triplet_margin = triplet_margin
         self.model = None
         self.training_history = []
-        self.random_state = 42
+        self.random_state = random_state
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         _log.info(f"Using device: {self.device}")
         _log.info(f"GPU available: {torch.cuda.is_available()}")
@@ -1038,14 +951,8 @@ class CTTVAETBSGenerator:
 
         _log.info(f"Conditional column: {conditional_column}")
 
-        if hasattr(self, "random_state") and self.random_state is not None:
-            random.seed(self.random_state)
-            np.random.seed(self.random_state)
-            torch.manual_seed(self.random_state)
-            if torch.cuda.is_available():
-                torch.cuda.manual_seed_all(self.random_state)
-            torch.backends.cudnn.deterministic = True
-            torch.backends.cudnn.benchmark = False
+        if self.random_state is not None:
+            set_global_seed(self.random_state)
 
         self.model = CTTVAETBS(
             epochs=self.epochs,
@@ -1112,9 +1019,9 @@ class CTTVAETBSGenerator:
         return augmented_df
 
     def generate(self, train_data: pd.DataFrame, conditional_column, sampling_strategy='all', n_to_generate=None):
-        random.seed(self.random_state)
-        np.random.seed(self.random_state)
-        torch.manual_seed(self.random_state)
+        if self.random_state is not None:
+            set_global_seed(self.random_state)
+
         if sampling_strategy == 'all':
             synthetic_data = self.generate_all(train_data, n_to_generate)
         elif sampling_strategy == 'minority':
@@ -1124,285 +1031,3 @@ class CTTVAETBSGenerator:
 
         return synthetic_data
     
-
-
-class TabDDPMGenerator:
-    def __init__(self, num_noise_steps, beta_start, beta_end, lr, ratio_nan, dim_embedding, num_blocks, p_dropout, num_sampling, is_clip, random_state, batch_size, real_data_path, sampling_strategy='all', verbose=True):
-        self.num_noise_steps = num_noise_steps
-        self.beta_start = beta_start
-        self.beta_end = beta_end
-        self.lr = lr
-        self.ratio_nan = ratio_nan
-        self.dim_embedding = dim_embedding
-        self.num_blocks = num_blocks
-        self.p_dropout = p_dropout
-        self.num_sampling = num_sampling
-        self.is_clip = is_clip
-        self.random_state = random_state
-        self.batch_size = batch_size
-        self.real_data_path = real_data_path
-        self.sampling_strategy = sampling_strategy
-        self.verbose = verbose
-
-        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        _log.info(f"Using device: {self.device}")
-
-        self.train_time = None
-        self.gen_time = None
-        self.training_history = []
-        self.final_loss = None
-        self.model_path = None
-        self.T_dict = None
-        self.model_params = None
-        self.task_type = None
-
-    def save(self, save_path: str):
-        """
-        Save model checkpoint and relevant configuration to disk.
-        """
-        # os.makedirs(os.path.dirname(save_path), exist_ok=True)
-
-        # # Save model weights
-        # torch.save(self.model.state_dict(), save_path)
-
-        # # Optionally save configuration
-        # config_path = save_path.replace(".pt", "_config.json")
-        # if hasattr(self.model, "config"):
-        #     with open(config_path, "w") as f:
-        #         json.dump(self.model.config, f, indent=2)
-
-        print(f"Model saved to {save_path}")
-    
-    def fit(self, X: pd.DataFrame, categorical_columns=None, conditional_column=None, save_path=''):
-        os.makedirs(os.path.dirname(save_path), exist_ok=True)
-        self.model_path = save_path
-        self.conditional_column = conditional_column
-        self.categorical_columns = categorical_columns
-        self.column_names = X.columns.tolist()
-
-        if self.conditional_column is not None:
-            n_unique = X[self.conditional_column].nunique()
-            self.task_type = "binclass" if n_unique == 2 else "multiclass"
-        else:
-            self.task_type = "regression"
-
-        self.T_dict = {
-            "cat_encoding": "one-hot",
-            "seed": 0,
-            "normalization": "quantile",
-            "cat_nan_policy": None
-        }
-
-        category_sizes, num_numerical = self._get_category_sizes_and_num_numerical(X)
-        true_d_in = num_numerical + sum(category_sizes)
-
-        self.model_params = {
-            "d_in": true_d_in,
-            "num_classes": X[self.conditional_column].nunique() if self.conditional_column else 0,
-            "is_y_cond": self.conditional_column is not None,
-            "rtdl_params": {
-                "d_layers": [self.dim_embedding] * self.num_blocks,
-                "dropout": self.p_dropout
-            }
-        }
-
-        start_time = time.time()
-
-        train(
-            model_save_path=save_path,
-            real_data_path=self.real_data_path,
-            task_type=self.task_type,
-            model_type='mlp',
-            model_params=self.model_params,
-            batch_size=self.batch_size,
-            T_dict=self.T_dict,
-            steps=self.num_noise_steps,
-            lr=self.lr,
-            weight_decay=1e-4,
-            num_timesteps=self.num_noise_steps,
-            gaussian_loss_type='mse',
-            scheduler='cosine',
-            device=self.device,
-            categorical_columns=categorical_columns,
-            target_column=self.conditional_column
-        )
-        self.train_time = time.time() - start_time
-
-        loss_file = os.path.join(self.model_path, "loss.csv")
-        if os.path.exists(loss_file):
-            self.training_history = pd.read_csv(loss_file)
-            if not self.training_history.empty:
-                self.final_loss = self.training_history["loss"].iloc[-1]
-
-        from omegaconf import OmegaConf
-
-        model_params = OmegaConf.to_container(self.model_params, resolve=True) \
-            if 'ListConfig' in str(type(self.model_params)) else self.model_params
-
-        T_dict = OmegaConf.to_container(self.T_dict, resolve=True) \
-            if 'DictConfig' in str(type(self.T_dict)) else self.T_dict
-
-        categorical_columns = list(self.categorical_columns) \
-            if 'ListConfig' in str(type(self.categorical_columns)) else self.categorical_columns
-
-        with open(os.path.join(self.model_path, "config.json"), "w") as f:
-            json.dump({
-                "model_params": model_params,
-                "T_dict": T_dict,
-                "categorical_columns": categorical_columns,
-                "target_column": self.conditional_column
-            }, f)
-
-        # Save num_numerical and category sizes for consistent generation
-        # num_numerical = X.select_dtypes(include=["float", "int"]).shape[1]
-        # category_sizes = self._get_category_sizes_from_yaml_or_data(X)
-
-        # with open(os.path.join(self.model_path, "info.json"), "w") as f:
-        #     json.dump({
-        #         "d_in": true_d_in,
-        #         "num_numerical_features": num_numerical,
-        #         "category_sizes": category_sizes
-        #     }, f)
-
-
-    # def _get_category_sizes_from_yaml_or_data(self, df):
-    #     cat_cols = self.categorical_columns + ([self.conditional_column] if self.conditional_column else [])
-    #     return [df[col].nunique() for col in cat_cols]
-    
-
-    def _get_category_sizes_and_num_numerical(self, X):
-        cat_cols = self.categorical_columns or []
-        if self.conditional_column:
-            cat_cols = cat_cols + [self.conditional_column]
-        category_sizes = [X[col].nunique() for col in cat_cols]
-        num_numerical = X.drop(columns=cat_cols).select_dtypes(include=["float", "int"]).shape[1]
-        return category_sizes, num_numerical
-
-
-
-    def generate_all(self, train_data: pd.DataFrame, n_to_generate=None):
-        try:
-            if n_to_generate is None:
-                n_to_generate = len(train_data)
-            _log.info(f"Generating {n_to_generate} synthetic samples using TabDDPM...")
-
-            save_path = os.path.join(self.model_path, "synthetic.csv")
-
-            # Load training-time config
-            with open(os.path.join(self.model_path, "config.json"), "r") as f:
-                cfg = json.load(f)
-
-            # Recompute d_in exactly like training
-            with open(os.path.join(self.model_path, "info.json"), "r") as f:
-                info = json.load(f)
-            
-            d_in = info["d_in"]
-            # self.model_params["d_in"] = d_in
-
-            cfg["model_params"]["d_in"] = info["d_in"]
-            _log.info(f"Updated model_params['d_in'] to {d_in} based on info.json")
-            _log.info(f"Updated cfg['model_params']['d_in'] to {info['d_in']} based on info.json")
-            _log.debug(f"About to sample with model_params['d_in'] = {cfg['model_params']['d_in']}")
-
-            start_time = time.time()
-            sample(
-                model_save_path=self.model_path,
-                sample_save_path=save_path,
-                real_data_path=self.real_data_path,
-                num_samples=n_to_generate,
-                task_type="binclass",
-                model_type="mlp",
-                model_params=cfg["model_params"],
-                num_timesteps=self.num_noise_steps,
-                gaussian_loss_type="mse",
-                scheduler="cosine",
-                T_dict=cfg["T_dict"],
-                device=self.device,
-                save_path=save_path,
-                target_column=cfg["target_column"],
-                categorical_columns=cfg["categorical_columns"],
-                column_names=self.column_names
-            )
-            self.gen_time = time.time() - start_time
-
-            return pd.read_csv(save_path)
-
-        except Exception as e:
-            _log.warning(f"Generation failed: {e}")
-            return None
-
-
-    def generate_minority(self, train_data: pd.DataFrame, conditional_column, n_to_generate=None):
-        try:
-            class_counts = train_data[conditional_column].value_counts()
-            minority_class = class_counts.idxmin()
-            max_count = class_counts.max()
-
-            if n_to_generate is None:
-                n_to_generate = max_count - class_counts[minority_class]
-            _log.info(f"Generating {n_to_generate} samples for minority class '{minority_class}' using TabDDPM...")
-
-            # Paths for sampling
-            save_path = os.path.join(self.model_path, "synthetic.csv")
-
-            # Generate more samples than needed to filter for the minority class
-            oversample_count = 2 * n_to_generate
-            # Load training-time config
-            with open(os.path.join(self.model_path, "config.json"), "r") as f:
-                cfg = json.load(f)
-
-            # Recompute d_in exactly like training
-            with open(os.path.join(self.model_path, "info.json"), "r") as f:
-                info = json.load(f)
-            
-            d_in = info["d_in"]
-            self.model_params["d_in"] = d_in
-
-            cfg["model_params"]["d_in"] = d_in
-            _log.debug(f"Updated model_params['d_in'] to {d_in} based on info.json")
-
-            start_time = time.time()
-            sample(
-                model_save_path=self.model_path,
-                sample_save_path=save_path,
-                real_data_path=self.real_data_path,
-                num_samples=oversample_count,
-                task_type="binclass",
-                model_type="mlp",
-                model_params=cfg["model_params"],
-                num_timesteps=self.num_noise_steps,
-                gaussian_loss_type="mse",
-                scheduler="cosine",
-                T_dict=cfg["T_dict"],
-                device=self.device,
-                save_path=save_path,
-                target_column=cfg["target_column"],
-                categorical_columns=cfg["categorical_columns"],
-                column_names=self.column_names
-            )
-            self.gen_time = time.time() - start_time
-
-            synthetic_df = pd.read_csv(save_path)
-            minority_df = synthetic_df[synthetic_df[conditional_column] == minority_class]
-
-            # Filter to exactly n_to_generate
-            if len(minority_df) > n_to_generate:
-                final_samples = minority_df.sample(n=n_to_generate, random_state=42)
-            else:
-                final_samples = minority_df
-
-            augmented_df = pd.concat([train_data, final_samples], axis=0).reset_index(drop=True)
-            return augmented_df
-
-        except Exception as e:
-            _log.warning(f"Minority generation failed: {e}")
-            return train_data.copy()
-
-
-    def generate(self, train_data: pd.DataFrame, conditional_column, sampling_strategy='all', n_to_generate=None):
-        if sampling_strategy == 'all':
-            return self.generate_all(train_data, n_to_generate=n_to_generate)
-        elif sampling_strategy == 'minority':
-            return self.generate_minority(train_data, conditional_column=conditional_column, n_to_generate=n_to_generate)
-        else:
-            raise ValueError(f"Unknown sampling strategy: '{sampling_strategy}'.")

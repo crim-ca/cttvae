@@ -201,7 +201,7 @@ class TTVAETBS:
                                           pd.DataFrame([{'Epoch': epoch + 1, 'Loss': curr_loss}])],
                                          ignore_index=True)
 
-        self.latent_space = self.visualize_latent_space(self.train_data_copy, condition_column)
+        # self.latent_space = self.visualize_latent_space(self.train_data_copy, condition_column)
 
     def sample(self, n_samples=100, condition_column=None, condition_value=None):
         self.encoder.eval()

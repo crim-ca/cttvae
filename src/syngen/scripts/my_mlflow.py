@@ -193,49 +193,6 @@ def log_transformer_metrics(datagen_method, save_path):
         log_artifact_with_info(pca_plot_path, "Latent space visualization with PCA")
 
 
-def log_tabddpm_metrics(datagen_method, save_path):
-    try:
-        # Use self.training_history instead of datagen_method.model.loss_values
-        loss_df = datagen_method.training_history
-        if loss_df is None or loss_df.empty:
-            _log.warning("No training history found to log.")
-            return
-
-        # Save CSV
-        loss_csv_path = os.path.join(save_path, "training_loss.csv")
-        loss_df.to_csv(loss_csv_path, index=False)
-        log_artifact_with_info(loss_csv_path, "TabDDPM training loss (CSV)")
-
-        # Log metrics per epoch
-        for _, row in loss_df.iterrows():
-            epoch = int(row.get("Epoch", row.name))  # fallback if no "Epoch" col
-            for col in row.index:
-                if col.lower().endswith("loss"):
-                    mlflow.log_metric(col.lower().replace(" ", "_"), row[col], step=epoch)
-
-        # Plot
-        plt.figure(figsize=(8, 5))
-        for col in loss_df.columns:
-            if col.lower().endswith("loss"):
-                plt.plot(loss_df.index, loss_df[col], label=col)
-        plt.xlabel("Epoch")
-        plt.ylabel("Loss")
-        plt.title("TabDDPM Training Losses")
-        plt.legend()
-        plt.tight_layout()
-        loss_plot_path = os.path.join(save_path, "loss_plot.png")
-        plt.savefig(loss_plot_path)
-        log_artifact_with_info(loss_plot_path, "TabDDPM training loss plot")
-        plt.close()
-
-        # No .model.latent_space or .get_loss_values_plot in TabDDPMGenerator
-        # If added in future, can use getattr with fallback
-
-    except Exception as e:
-        _log.warning(f"Could not log TabDDPM training metrics: {e}")
-
-
-
 
 def log_training_experiment(cfg:Config, datagen_method):
     """
@@ -243,6 +200,8 @@ def log_training_experiment(cfg:Config, datagen_method):
     """
     if cfg.official:
         experiment_name = f"OFFICIAL_{cfg.datagen_method.name}_{cfg.dataset.name}_seed{cfg.seed}_train"
+    elif cfg.reproducibility:
+        experiment_name = f"REPRODUCIBILITY_{cfg.datagen_method.name}_{cfg.dataset.name}_seed{cfg.seed}_train"
     else:
         experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_seed{cfg.seed}_train"
 
@@ -296,8 +255,6 @@ def log_training_experiment(cfg:Config, datagen_method):
             log_tvae_metrics(datagen_method, model_dir)
         elif cfg.datagen_method.name == "ctabgan":
             log_ctabgan_metrics(datagen_method, model_dir)
-        elif cfg.datagen_method.name == "tabddpm":
-            log_tabddpm_metrics(datagen_method, model_dir)
         else:
             log_transformer_metrics(datagen_method, model_dir)
 
@@ -306,12 +263,14 @@ def log_training_experiment(cfg:Config, datagen_method):
 
 # ------------------ EVALUATION EXPERIMENT ------------------ #
 
-def log_eval_experiment(cfg:Config, mle_results, dcr_metrics, avg_wd, avg_jsd, avg_wd_jsd, avg_kst, avg_tvd, avg_kst_tvd, density_err_per_class_path, 
+def log_eval_experiment(cfg:Config, mle_results, dcr_metrics, dcr_nndr_per_class_records, avg_wd, avg_jsd, wd_jsd_per_class, 
                         corr_results, matrix_path, ft_distr_path, ft_distr_paths_per_class, training_run_id=None, gen_time=None):
     sampling = cfg.datagen_method.params.sampling_strategy
 
     if cfg.official:
         experiment_name = f"OFFICIAL_{cfg.datagen_method.name}_{cfg.dataset.name}_{sampling}_seed{cfg.seed}_eval"
+    elif cfg.reproducibility:
+        experiment_name = f"REPRODUCIBILITY_{cfg.datagen_method.name}_{cfg.dataset.name}_{sampling}_seed{cfg.seed}_eval"
     else:
         experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_{sampling}_seed{cfg.seed}_eval"
     
@@ -355,14 +314,11 @@ def log_eval_experiment(cfg:Config, mle_results, dcr_metrics, avg_wd, avg_jsd, a
         'Avg_AUC_ROC_Synthetic_All_Models': mle_results['Avg AUC-ROC (Synthetic)'].mean(),
         'Std_AUC_ROC_Synthetic_All_Models': mle_results['Std AUC-ROC (Synthetic)'].mean(),
         'Avg_AUC_ROC_Diff_All_Models': mle_results['Avg AUC-ROC Diff'].mean(),
+            
+        "Pearson_Pairwise_Correlation_Score": corr_results,
 
         "Avg_WD": avg_wd,
         "Avg_JSD": avg_jsd,
-        "Avg_WD/JSD": avg_wd_jsd,
-        "Avg_KST": avg_kst,
-        "Avg_TVD": avg_tvd,
-        "Avg_KST/TVD": avg_kst_tvd,
-        "Pearson_Pairwise_Correlation_Score": corr_results,
 
         "DCR_Real_vs_Fake": dcr_metrics["DCR_RF"],
         "DCR_Real_vs_Real": dcr_metrics["DCR_RR"],
@@ -371,9 +327,31 @@ def log_eval_experiment(cfg:Config, mle_results, dcr_metrics, avg_wd, avg_jsd, a
         "NNDR_Real_vs_Real": dcr_metrics["NNDR_RR"],
         "NNDR_Fake_vs_Fake": dcr_metrics["NNDR_FF"],
 
-        # "Alpha-Precision": 0.0,
-        # "Beta-Recall": 0.0,
+        # "DCR_Real_vs_Fake_Class_0": dcr_nndr_per_class_records[0]["DCR_RF"],
+        # "DCR_Real_vs_Real_Class_0": dcr_nndr_per_class_records[0]["DCR_RR"],
+        # "DCR_Fake_vs_Fake_Class_0": dcr_nndr_per_class_records[0]["DCR_FF"],
+        # "NNDR_Real_vs_Fake_Class_0": dcr_nndr_per_class_records[0]["NNDR_RF"],
+        # "NNDR_Real_vs_Real_Class_0": dcr_nndr_per_class_records[0]["NNDR_RR"],
+        # "NNDR_Fake_vs_Fake_Class_0": dcr_nndr_per_class_records[0]["NNDR_FF"],
+
+        # "DCR_Real_vs_Fake_Class_1": dcr_nndr_per_class_records[1]["DCR_RF"],
+        # "DCR_Real_vs_Real_Class_1": dcr_nndr_per_class_records[1]["DCR_RR"],
+        # "DCR_Fake_vs_Fake_Class_1": dcr_nndr_per_class_records[1]["DCR_FF"],
+        # "NNDR_Real_vs_Fake_Class_1": dcr_nndr_per_class_records[1]["NNDR_RF"],
+        # "NNDR_Real_vs_Real_Class_1": dcr_nndr_per_class_records[1]["NNDR_RR"],
+        # "NNDR_Fake_vs_Fake_Class_1": dcr_nndr_per_class_records[1]["NNDR_FF"],
     }
+
+    for entry in wd_jsd_per_class:
+        cls = entry["class"]
+        metrics[f"WD_Class_{cls}"] = entry["WD"]
+        metrics[f"JSD_Class_{cls}"] = entry["JSD"]
+
+    for entry in dcr_nndr_per_class_records:
+        cls = entry["class"]
+        for k, v in entry.items():
+            if k != "class":
+                metrics[f"{k}_Class_{cls}"] = v
 
 
     with mlflow.start_run(experiment_id=experiment_id, run_name=run_name, nested=True):
@@ -408,6 +386,10 @@ def log_eval_experiment(cfg:Config, mle_results, dcr_metrics, avg_wd, avg_jsd, a
         log_csv(f"{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/{cfg.datagen_method.params.sampling_strategy}/", "mle_score.csv", f"Machine Learning Efficacy results for '{cfg.datagen_method.name}'")
         
         # log the density error results per class
+        density_err_per_class_df = pd.DataFrame(wd_jsd_per_class)
+        density_err_per_class_path = os.path.join(cfg.paths.results_dir, cfg.datagen_method.name, cfg.dataset.name, cfg.datagen_method.params.sampling_strategy)
+        os.makedirs(density_err_per_class_path, exist_ok=True)
+        density_err_per_class_df.to_csv(os.path.join(density_err_per_class_path, "density_error_per_class.csv"), index=False)
         log_csv(density_err_per_class_path, "density_error_per_class.csv", f"Density error results per class for '{cfg.datagen_method.name}'")
 
         # Create and log DCR/NNDR table
@@ -415,8 +397,14 @@ def log_eval_experiment(cfg:Config, mle_results, dcr_metrics, avg_wd, avg_jsd, a
         dcr_csv_path = os.path.join(cfg.paths.results_dir, cfg.datagen_method.name, cfg.dataset.name, cfg.datagen_method.params.sampling_strategy, "dcr_nndr_metrics.csv")
         os.makedirs(os.path.dirname(dcr_csv_path), exist_ok=True)
         dcr_df.to_csv(dcr_csv_path, index=False)
-
         log_csv(os.path.dirname(dcr_csv_path), "dcr_nndr_metrics.csv", "Distance and Privacy Metrics (DCR & NNDR)")
+
+        # Create DCR/NNDR table per class
+        dcr_nndr_per_class_records_df = pd.DataFrame(dcr_nndr_per_class_records)
+        dcr_csv_path = os.path.join(cfg.paths.results_dir, cfg.datagen_method.name, cfg.dataset.name, cfg.datagen_method.params.sampling_strategy, "dcr_nndr_metrics_per_class.csv")
+        os.makedirs(os.path.dirname(dcr_csv_path), exist_ok=True)
+        dcr_nndr_per_class_records_df.to_csv(dcr_csv_path, index=False)
+        log_csv(os.path.dirname(dcr_csv_path), "dcr_nndr_metrics_per_class.csv", "Distance and Privacy Metrics (DCR & NNDR) per class")
 
         # log the rest of the metrics
         mlflow.log_metrics(metrics)
@@ -427,9 +415,6 @@ def log_eval_experiment(cfg:Config, mle_results, dcr_metrics, avg_wd, avg_jsd, a
                 mlflow.log_metric(f"Class_{class_id}_WD", row["WD"])
                 mlflow.log_metric(f"Class_{class_id}_JSD", row["JSD"])
                 mlflow.log_metric(f"Class_{class_id}_WD/JSD", row["WD/JSD"])
-                mlflow.log_metric(f"Class_{class_id}_KST", row["KST"])
-                mlflow.log_metric(f"Class_{class_id}_TVD", row["TVD"])
-                mlflow.log_metric(f"Class_{class_id}_KST/TVD", row["KST/TVD"])
         except Exception as e:
             _log.warning(f"Could not log per-class metrics to MLflow: {e}")
         _log.info("All evaluation metrics are logged to the MLflow server.")

@@ -358,7 +358,8 @@ class CTABGANSynthesizer:
         self.lr = lr
         self.batch_size = batch_size
         self.epochs = epochs
-        self.device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        print(f"Using device: {self.device}")
 
         self.history = {
         'g_loss': [],
