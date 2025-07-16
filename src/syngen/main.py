@@ -5,9 +5,9 @@ import logging
 import hydra
 from omegaconf import OmegaConf
 from omegaconf import DictConfig as Config
-from .scripts.datagen import run_training
-from .scripts.eval import run_evaluation
-from .scripts.preprocess_data import preprocess_data
+from syngen.scripts.datagen import run_training
+from syngen.scripts.eval import run_evaluation
+from syngen.scripts.preprocess_data import preprocess_data
 
 
 _log = logging.getLogger(__name__)
@@ -15,7 +15,6 @@ _log = logging.getLogger(__name__)
 
 @hydra.main(version_base=None, config_path='conf', config_name="datagen")
 def run_main(cfg:Config) -> None:
-    # set_seed(cfg.seed)
     training_run_id = None
     gen_time = None
 
