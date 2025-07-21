@@ -38,8 +38,8 @@ run_eval: True
 # log in mlflow
 mlflow: True 
 official: False 
-reproducibility: False
-redo: True
+reproducibility: True
+redo: False
 
 # if empty, will generate number of samples equal to the number of rows in the original dataset
 n_to_generate:
