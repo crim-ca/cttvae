@@ -64,8 +64,9 @@ def optuna_objective_for_generator(trial, cfg: Config, train_data: pd.DataFrame,
         params["num_channels"] = trial.suggest_categorical("num_channels", [32, 64, 128])
         params["l2scale"] = trial.suggest_float("l2scale", 1e-6, 1e-3, log=True)
         params["lr"] = trial.suggest_float("lr", 1e-4, 1e-2, log=True)
-    elif method_name in ["ttvae", "ttvae_tbs"]:
+    elif method_name in ["ttvae"]:
         params["epochs"] = trial.suggest_categorical("epochs", [300])
+        params["l2scale"] = trial.suggest_categorical("l2scale", [0.00001, 0.0001, 0.001])
         params["batch_size"] = trial.suggest_categorical("batch_size", [32, 64, 128])
         params["latent_dim"] = trial.suggest_categorical("latent_dim", [16, 32, 64])
         valid_embed_nhead = [(64, 4), (128, 4), (128, 8), (256, 8)]
@@ -75,8 +76,36 @@ def optuna_objective_for_generator(trial, cfg: Config, train_data: pd.DataFrame,
         params.pop("embed_nhead", None)
         params["dim_feedforward"] = trial.suggest_categorical("dim_feedforward", [512, 1024, 2048])
         params["dropout"] = trial.suggest_float("dropout", 0.0, 0.3)
-    elif method_name in ["cttvae", "cttvae_tbs"]:
+    elif method_name in ["ttvae_tbs"]:
         params["epochs"] = trial.suggest_categorical("epochs", [300])
+        params["l2scale"] = trial.suggest_categorical("l2scale", [0.00001, 0.0001, 0.001])
+        params["lambda_scale"] = trial.suggest_categorical("lambda_scale", [0.3, 0.4, 0.7])
+        params["batch_size"] = trial.suggest_categorical("batch_size", [32, 64, 128])
+        params["latent_dim"] = trial.suggest_categorical("latent_dim", [16, 32, 64])
+        valid_embed_nhead = [(64, 4), (128, 4), (128, 8), (256, 8)]
+        embedding_dim, nhead = trial.suggest_categorical("embed_nhead", valid_embed_nhead)
+        params["embedding_dim"] = embedding_dim
+        params["nhead"] = nhead
+        params.pop("embed_nhead", None)
+        params["dim_feedforward"] = trial.suggest_categorical("dim_feedforward", [512, 1024, 2048])
+        params["dropout"] = trial.suggest_float("dropout", 0.0, 0.3)
+    elif method_name in ["cttvae"]:
+        params["epochs"] = trial.suggest_categorical("epochs", [300])
+        params["l2scale"] = trial.suggest_categorical("l2scale", [0.00001, 0.0001, 0.001])
+        params["batch_size"] = trial.suggest_categorical("batch_size", [32, 64, 128])
+        params["latent_dim"] = trial.suggest_categorical("latent_dim", [16, 32, 64])
+        valid_embed_nhead = [(64, 4), (128, 4), (128, 8), (256, 8)]
+        embedding_dim, nhead = trial.suggest_categorical("embed_nhead", valid_embed_nhead)
+        params["embedding_dim"] = embedding_dim
+        params["nhead"] = nhead
+        params.pop("embed_nhead", None)
+        params["dim_feedforward"] = trial.suggest_categorical("dim_feedforward", [512, 1024, 2048])
+        params["dropout"] = trial.suggest_float("dropout", 0.0, 0.3)
+        params["triplet_margin"] = trial.suggest_float("triplet_margin", 0.1, 1.0)
+    elif method_name in ["cttvae_tbs"]:
+        params["epochs"] = trial.suggest_categorical("epochs", [300])
+        params["l2scale"] = trial.suggest_categorical("l2scale", [0.00001, 0.0001, 0.001])
+        params["lambda_scale"] = trial.suggest_categorical("lambda_scale", [0.3, 0.4, 0.7])
         params["batch_size"] = trial.suggest_categorical("batch_size", [32, 64, 128])
         params["latent_dim"] = trial.suggest_categorical("latent_dim", [16, 32, 64])
         valid_embed_nhead = [(64, 4), (128, 4), (128, 8), (256, 8)]

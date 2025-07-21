@@ -20,8 +20,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 
 from torch.autograd import Variable
-from src.syngen.cttvae.util import DataTransformer, reparameterize, _loss_function_MMD,z_gen, triplet_loss_margin # src.syngen.cttvae.
-from src.syngen.cttvae.data_sampler import DataSampler # src.syngen.cttvae.
+from src.syngen.cttvae.util import DataTransformer, reparameterize, _loss_function_MMD,z_gen, triplet_loss_margin 
 
 
 class Encoder_T(nn.Module):
@@ -51,7 +50,6 @@ class Decoder_T(nn.Module):
     def __init__(self, input_dim, latent_dim, embedding_dim, nhead, dim_feedforward=2048, dropout=0.1):
       super(Decoder_T, self).__init__()
       # Linear layer for mapping latent space to decoder input size
-      # self.latent_to_decoder_input = nn.Linear(latent_dim, embedding_dim)
       self.latent_to_decoder_input = nn.Linear(latent_dim, embedding_dim)
       # Transformer Decoder
       self.transformerdecoder_layer = nn.TransformerDecoderLayer(embedding_dim, nhead, dim_feedforward, dropout)
@@ -64,7 +62,6 @@ class Decoder_T(nn.Module):
       # Encoder
       z_decoder_input = self.latent_to_decoder_input(z)
       # Decoder
-      # Note: Pass enc_output (memory) to the decoder
       dec_output = self.decoder(z_decoder_input, enc_output)
       return self.linear(dec_output), self.sigma
 
@@ -77,13 +74,13 @@ class CTTVAE():
         batch_size=500,
         epochs=300,
         loss_factor=2,
+        triplet_factor=1,
         latent_dim =32,
         embedding_dim=128,
         nhead=8,
         dim_feedforward=1028,
         dropout=0.1,
         triplet_margin=0.2,
-        log_frequency=True,
         cuda=True,
         verbose=False,
         device='cuda'
@@ -94,24 +91,14 @@ class CTTVAE():
         self.dim_feedforward=dim_feedforward
         self.dropout=dropout
         self.triplet_margin = triplet_margin
-        self.log_frequency = log_frequency
         self.l2scale = l2scale
         self.batch_size = batch_size
         self.loss_factor = loss_factor
+        self.triplet_factor = triplet_factor
         self.epochs = epochs
         self.verbose = verbose
-
-        # if not cuda or not torch.cuda.is_available():
-        #     device = 'cpu'
-        # elif isinstance(cuda, str):
-        #     device = cuda
-        # else:
-        #     device = 'cuda'
-        # self._device = torch.device(device)
         self._device = torch.device(device if cuda and torch.cuda.is_available() else 'cpu')
-        # self._device = torch.device(device)
 
-        self.data_sampler = None
         self.loss_values = None
         self.latent_space = None
         self.labels = None
@@ -156,10 +143,6 @@ class CTTVAE():
         self.transformer.fit(train_data, discrete_columns)
         self.train_data = self.transformer.transform(train_data).astype('float32')
         self.labels = train_data[condition_column].values.astype('int64')
-        self.data_sampler = DataSampler(
-            self.train_data, self.transformer.output_info_list, self.log_frequency,
-            discrete_column_names=discrete_columns
-        )
         
         data_tensor = torch.from_numpy(self.train_data).to(self._device)
         label_tensor = torch.tensor(self.labels).to(self._device)
@@ -202,7 +185,7 @@ class CTTVAE():
                                           self.transformer.output_info_list, self.loss_factor)
 
                 # Triplet loss on latent space
-                triplet_loss = triplet_loss_margin(mean, batch_labels, margin=self.triplet_margin)
+                triplet_loss = triplet_loss_margin(mean, batch_labels, factor=self.triplet_factor, margin=self.triplet_margin)
                 loss += triplet_loss
 
                 batch_loss += loss.item() * len(real_x)
@@ -251,8 +234,10 @@ class CTTVAE():
             if class_mask.sum() == 0:
                 raise ValueError(f"No samples found for: {condition_column} = {condition_value}")
             filtered_embeddings = embeddings[class_mask.values]
+            filtered_enc_embed = enc_embed[class_mask.values]
         else:
             filtered_embeddings = embeddings
+            filtered_enc_embed = enc_embed
         
         # Generate synthetic latent points by interpolation
         synthetic_embeddings = z_gen(
@@ -263,10 +248,65 @@ class CTTVAE():
 
         self.decoder.eval()
         with torch.no_grad():
-            fake, _ = self.decoder(noise, enc_embed)
+            fake, _ = self.decoder(noise, filtered_enc_embed)
             fake = torch.tanh(fake).cpu().numpy()
 
         return self.transformer.inverse_transform(fake)
+
+    # def sample(self, n_samples=100, condition_column=None, condition_value=None):
+    #     """
+    #     Sample data similar to training data, optionally conditioned on a discrete column value.
+    #     If no condition is provided, samples are generated proportionally to the class distribution.
+    #     """
+
+    #     # Encode training data to get latent means
+    #     self.encoder.eval()
+    #     with torch.no_grad():
+    #         enc_input = torch.Tensor(self.train_data).to(self._device)
+    #         mean, std, logvar, enc_embed = self.encoder(enc_input)
+
+    #     embeddings = torch.normal(mean=mean, std=std).cpu().numpy()
+
+    #     if condition_column is not None and condition_value is not None:
+    #         class_mask = self.train_data_copy[condition_column] == condition_value
+    #         if class_mask.sum() == 0:
+    #             raise ValueError(f"No samples found for: {condition_column} = {condition_value}")
+    #         filtered_embeddings = embeddings[class_mask.values]
+    #         synthetic_embeddings = z_gen(
+    #             filtered_embeddings, n_to_sample=n_samples,
+    #             metric='minkowski', interpolation_method='triangle'
+    #         )
+    #     else:
+    #         print("No condition provided, sampling proportionally to class distribution.")
+    #         # Sampling proportionally to the original class distribution
+    #         class_counts = self.train_data_copy["Exited"].value_counts(normalize=True)
+    #         print(f"Class distribution: {class_counts.to_dict()}")
+    #         synthetic_embeddings_list = []
+
+    #         for class_value, prop in class_counts.items():
+    #             n_class_samples = int(round(prop * n_samples))
+    #             print(f"Sampling {n_class_samples} samples for class {class_value}")
+    #             class_mask = self.train_data_copy["Exited"] == class_value
+    #             class_embeddings = embeddings[class_mask.values]
+    #             syn_emb = z_gen(
+    #                 class_embeddings, n_to_sample=n_class_samples,
+    #                 metric='minkowski', interpolation_method='triangle'
+    #             )
+    #             print(f"syn_emb shape: {syn_emb.shape}")
+    #             synthetic_embeddings_list.append(syn_emb)
+
+    #         synthetic_embeddings = np.vstack(synthetic_embeddings_list)
+    #         print(f"Total synthetic embeddings shape: {synthetic_embeddings.shape}")
+
+    #     noise = torch.Tensor(synthetic_embeddings).to(self._device)
+    
+    #     self.decoder.eval()
+    #     with torch.no_grad():
+    #         fake, _ = self.decoder(noise, enc_embed)
+    #         fake = torch.tanh(fake).cpu().numpy()
+    
+    #     return self.transformer.inverse_transform(fake)
+
 
 
     def set_device(self, device):

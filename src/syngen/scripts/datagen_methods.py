@@ -648,7 +648,8 @@ class TTVAEGenerator:
 
 class TTVAETBSGenerator:
     def __init__(self, epochs, batch_size, sampling_strategy, verbose=True, l2scale=1e-5, loss_factor=2, latent_dim=32,
-                 embedding_dim=128, nhead=8, dim_feedforward=1028, dropout=0.1, cond_strategy='specific', conditional_column=None, random_state=None):
+                 embedding_dim=128, nhead=8, dim_feedforward=1028, dropout=0.1, tbs_strategy='specific',
+                 conditional_column=None, lambda_scale=0.4, random_state=None):
         self.epochs = epochs
         self.batch_size = batch_size
         self.sampling_strategy = sampling_strategy
@@ -660,14 +661,14 @@ class TTVAETBSGenerator:
         self.nhead = nhead
         self.dim_feedforward = dim_feedforward
         self.dropout = dropout
+        self.tbs_strategy = tbs_strategy
+        self.lambda_scale = lambda_scale
         self.model = None
         self.training_history = []
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         _log.info(f"Using device: {self.device}")
         _log.info(f"GPU available: {torch.cuda.is_available()}")
-        # _log.info(f"Model on GPU: {next(self.encoder.parameters()).is_cuda}")
 
-        self.cond_strategy = cond_strategy
         self.conditional_column = conditional_column
 
         self.train_time = None
@@ -700,13 +701,15 @@ class TTVAETBSGenerator:
             embedding_dim=self.embedding_dim,
             nhead=self.nhead,
             dim_feedforward=self.dim_feedforward,
-            dropout=self.dropout
+            dropout=self.dropout,
+            tbs_strategy=self.tbs_strategy,
+            lambda_scale=self.lambda_scale
         )
 
-        # Important: give it the correct save_dir according to sampling_strategy
+        
         _log.info(f"Saving model to {save_path}")
         _log.info(f"Fitting TTVAE model with TBS...")
-        self.model.fit(df, discrete_columns=discrete_cols, cond_strategy=self.cond_strategy, condition_column=conditional_column, save_path=save_path)
+        self.model.fit(df, discrete_columns=discrete_cols, condition_column=conditional_column, save_path=save_path)
 
         self.training_history = self.model.loss_values
         self.final_loss = self.training_history['Loss'].iloc[-1] if not self.training_history.empty else None
@@ -775,7 +778,7 @@ class TTVAETBSGenerator:
 
 
 class CTTVAEGenerator:
-    def __init__(self, epochs, batch_size, sampling_strategy, verbose=True, l2scale=1e-5, loss_factor=2, latent_dim=32,
+    def __init__(self, epochs, batch_size, sampling_strategy, verbose=True, l2scale=1e-5, loss_factor=2, triplet_factor=1, latent_dim=32,
                  embedding_dim=128, nhead=8, dim_feedforward=1028, dropout=0.1, triplet_margin=0.2, cond_strategy='specific',
                  conditional_column=None, random_state=None):
         self.epochs = epochs
@@ -784,6 +787,7 @@ class CTTVAEGenerator:
         self.verbose = verbose
         self.l2scale = l2scale
         self.loss_factor = loss_factor
+        self.triplet_factor = triplet_factor
         self.latent_dim = latent_dim
         self.embedding_dim = embedding_dim
         self.nhead = nhead
@@ -832,6 +836,7 @@ class CTTVAEGenerator:
             verbose=self.verbose,
             l2scale=self.l2scale,
             loss_factor=self.loss_factor,
+            triplet_factor=self.triplet_factor,
             latent_dim=self.latent_dim,
             embedding_dim=self.embedding_dim,
             nhead=self.nhead,
@@ -850,16 +855,58 @@ class CTTVAEGenerator:
     def load_model(self, model_path):
         self.model = torch.load(model_path, map_location=self.device)
 
-    def generate_all(self, train_data: pd.DataFrame, n_to_generate=None):
+    # def generate_all(self, train_data: pd.DataFrame, n_to_generate=None):
+    #     try:
+    #         if n_to_generate is None:
+    #             n_to_generate = len(train_data)
+    #         _log.info(f"Generating {n_to_generate} synthetic samples using CTTVAE...")
+    #         generated_data = self.model.sample(n_samples=n_to_generate)
+    #         return pd.DataFrame(generated_data)
+    #     except Exception as e:
+    #         _log.warning(f"Generation failed: {e}")
+    #         return None
+
+    def generate_all(self, train_data: pd.DataFrame, conditional_column=None, n_to_generate=None):
         try:
             if n_to_generate is None:
                 n_to_generate = len(train_data)
             _log.info(f"Generating {n_to_generate} synthetic samples using CTTVAE...")
-            generated_data = self.model.sample(n_samples=n_to_generate)
-            return pd.DataFrame(generated_data)
+
+            # Compute class distribution
+            class_counts = train_data[conditional_column].value_counts(normalize=True)
+            _log.info(f"Class distribution: {class_counts.to_dict()}")
+
+            synthetic_dfs = []
+
+            for class_value, prop in class_counts.items():
+                # if class_value != 1:
+                #     continue
+                n_class_samples = int(round(prop * n_to_generate))
+                _log.info(f"Generating {n_class_samples} samples for class {class_value}...")
+
+                synthetic_samples = self.model.sample(
+                    n_samples=n_class_samples,
+                    condition_column=conditional_column,
+                    condition_value=class_value
+                )
+
+                df_class = pd.DataFrame(synthetic_samples)
+                synthetic_dfs.append(df_class)
+
+            full_synthetic_df = pd.concat(synthetic_dfs, axis=0).reset_index(drop=True)
+
+            # Log final class distribution
+            if conditional_column in full_synthetic_df.columns:
+                distribution = full_synthetic_df[conditional_column].value_counts(normalize=True)
+                _log.info("Synthetic distribution (all):")
+                _log.info(distribution)
+
+            return full_synthetic_df
+
         except Exception as e:
             _log.warning(f"Generation failed: {e}")
             return None
+
 
     def generate_minority(self, train_data: pd.DataFrame, conditional_column, n_to_generate=None):
         class_counts = train_data[conditional_column].value_counts()
@@ -894,7 +941,7 @@ class CTTVAEGenerator:
             set_global_seed(self.random_state)
 
         if sampling_strategy == 'all':
-            synthetic_data = self.generate_all(train_data, n_to_generate)
+            synthetic_data = self.generate_all(train_data, conditional_column=conditional_column, n_to_generate=n_to_generate)
         elif sampling_strategy == 'minority':
             synthetic_data = self.generate_minority(train_data, conditional_column=conditional_column, n_to_generate=n_to_generate)
         else:
@@ -904,30 +951,31 @@ class CTTVAEGenerator:
 
 
 class CTTVAETBSGenerator:
-    def __init__(self, epochs, batch_size, sampling_strategy, verbose=True, l2scale=1e-5, loss_factor=2, latent_dim=32,
-                 embedding_dim=128, nhead=8, dim_feedforward=1028, dropout=0.1, triplet_margin=0.2, cond_strategy='specific',
-                 conditional_column=None, random_state=None):
+    def __init__(self, epochs, batch_size, sampling_strategy, verbose=True, l2scale=1e-5, loss_factor=2, triplet_factor=1, latent_dim=32,
+                 embedding_dim=128, nhead=8, dim_feedforward=1028, dropout=0.1, triplet_margin=0.2, tbs_strategy='specific',
+                 conditional_column=None, lambda_scale=0.4, random_state=None):
         self.epochs = epochs
         self.batch_size = batch_size
         self.sampling_strategy = sampling_strategy
         self.verbose = verbose
         self.l2scale = l2scale
         self.loss_factor = loss_factor
+        self.triplet_factor = triplet_factor
         self.latent_dim = latent_dim
         self.embedding_dim = embedding_dim
         self.nhead = nhead
         self.dim_feedforward = dim_feedforward
         self.dropout = dropout
         self.triplet_margin = triplet_margin
+        self.lambda_scale = lambda_scale
         self.model = None
         self.training_history = []
         self.random_state = random_state
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         _log.info(f"Using device: {self.device}")
         _log.info(f"GPU available: {torch.cuda.is_available()}")
-        # _log.info(f"Model on GPU: {next(self.encoder.parameters()).is_cuda}")
 
-        self.cond_strategy = cond_strategy
+        self.tbs_strategy = tbs_strategy
         self.conditional_column = conditional_column
 
         self.train_time = None
@@ -961,17 +1009,20 @@ class CTTVAETBSGenerator:
             verbose=self.verbose,
             l2scale=self.l2scale,
             loss_factor=self.loss_factor,
+            triplet_factor=self.triplet_factor,
             latent_dim=self.latent_dim,
             embedding_dim=self.embedding_dim,
             nhead=self.nhead,
             dim_feedforward=self.dim_feedforward,
             dropout=self.dropout,
-            triplet_margin=self.triplet_margin
+            triplet_margin=self.triplet_margin,
+            lambda_scale=self.lambda_scale,
+            tbs_strategy=self.tbs_strategy
         )
 
         _log.info(f"Saving model to {save_path}")
-        _log.info(f"Fitting CTTVAE+TBS model...")
-        self.model.fit(df, discrete_columns=discrete_cols, cond_strategy=self.cond_strategy, condition_column=conditional_column, save_path=save_path)
+        _log.info(f"Fitting CTTVAE model with TBS...")
+        self.model.fit(df, discrete_columns=discrete_cols, condition_column=conditional_column, save_path=save_path)
 
         self.training_history = self.model.loss_values
         self.final_loss = self.training_history['Loss'].iloc[-1] if not self.training_history.empty else None
@@ -979,16 +1030,59 @@ class CTTVAETBSGenerator:
     def load_model(self, model_path):
         self.model = torch.load(model_path, map_location=self.device)
 
-    def generate_all(self, train_data: pd.DataFrame, n_to_generate=None):
+    # def generate_all(self, train_data: pd.DataFrame, n_to_generate=None):
+    #     try:
+    #         if n_to_generate is None:
+    #             n_to_generate = len(train_data)
+    #         _log.info(f"Generating {n_to_generate} synthetic samples using CTTVAE...")
+    #         generated_data = self.model.sample(n_samples=n_to_generate)
+    #         return pd.DataFrame(generated_data)
+    #     except Exception as e:
+    #         _log.warning(f"Generation failed: {e}")
+    #         return None
+
+
+    def generate_all(self, train_data: pd.DataFrame, conditional_column=None, n_to_generate=None):
         try:
             if n_to_generate is None:
                 n_to_generate = len(train_data)
             _log.info(f"Generating {n_to_generate} synthetic samples using CTTVAE...")
-            generated_data = self.model.sample(n_samples=n_to_generate)
-            return pd.DataFrame(generated_data)
+
+            # Compute class distribution
+            class_counts = train_data[conditional_column].value_counts(normalize=True)
+            _log.info(f"Class distribution: {class_counts.to_dict()}")
+
+            synthetic_dfs = []
+
+            for class_value, prop in class_counts.items():
+                # if class_value != 1:
+                #     continue
+                n_class_samples = int(round(prop * n_to_generate))
+                _log.info(f"Generating {n_class_samples} samples for class {class_value}...")
+
+                synthetic_samples = self.model.sample(
+                    n_samples=n_class_samples,
+                    condition_column=conditional_column,
+                    condition_value=class_value
+                )
+
+                df_class = pd.DataFrame(synthetic_samples)
+                synthetic_dfs.append(df_class)
+
+            full_synthetic_df = pd.concat(synthetic_dfs, axis=0).reset_index(drop=True)
+
+            # Log final class distribution
+            if conditional_column in full_synthetic_df.columns:
+                distribution = full_synthetic_df[conditional_column].value_counts(normalize=True)
+                _log.info("Synthetic distribution (all):")
+                _log.info(distribution)
+
+            return full_synthetic_df
+
         except Exception as e:
             _log.warning(f"Generation failed: {e}")
             return None
+        
 
     def generate_minority(self, train_data: pd.DataFrame, conditional_column, n_to_generate=None):
         class_counts = train_data[conditional_column].value_counts()
@@ -1023,7 +1117,7 @@ class CTTVAETBSGenerator:
             set_global_seed(self.random_state)
 
         if sampling_strategy == 'all':
-            synthetic_data = self.generate_all(train_data, n_to_generate)
+            synthetic_data = self.generate_all(train_data, conditional_column=conditional_column, n_to_generate=n_to_generate)
         elif sampling_strategy == 'minority':
             synthetic_data = self.generate_minority(train_data, conditional_column=conditional_column, n_to_generate=n_to_generate)
         else:

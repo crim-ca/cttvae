@@ -5,16 +5,18 @@ model_filename: cttvae_tbs.pt
 
 params:
   epochs: 300
-  batch_size: 64
+  batch_size: 128
   verbose: True
   sampling_strategy: 'all' # possible values: 'minority' or 'all'
-  l2scale: 1e-5
+  l2scale: 0.0001
   loss_factor: 2
   latent_dim: 32
   embedding_dim: 128
-  nhead: 8
-  dim_feedforward: 1028
-  dropout: 0.1
-  triplet_margin: 0.2
-  cond_strategy: 'specific' # possible values: 'specific', 'all_categories'
+  nhead: 4
+  dim_feedforward: 1024
+  dropout: 0.042904
+  triplet_margin: 0.154679
+  tbs_strategy: 'linear_mix' # possible values: 'linear_mix', 'uniform' or 'original'
+  lambda_scale: 0.5
+  triplet_factor: 1
   conditional_column: ${dataset.target_column}

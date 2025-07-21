@@ -5,13 +5,13 @@ model_filename: ttvae.pt
 
 params:
   epochs: 300
-  batch_size: 64
+  batch_size: 128
   verbose: True
   sampling_strategy: 'all' # possible values: 'minority' or 'all'
-  l2scale: 1e-5
+  l2scale: 0.001
   loss_factor: 2
-  latent_dim: 32
+  latent_dim: 64
   embedding_dim: 128
-  nhead: 8
-  dim_feedforward: 1028
-  dropout: 0.1
+  nhead: 4
+  dim_feedforward: 1024
+  dropout: 0.06945

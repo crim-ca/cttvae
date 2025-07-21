@@ -384,7 +384,7 @@ def z_gen(embeddings,n_to_sample,metric='minkowski',interpolation_method='SMOTE'
     return embeddings_samples
 
 
-def triplet_loss_margin(mean, batch_labels, margin):
+def triplet_loss_margin(mean, batch_labels, factor, margin):
     triplet_loss_fn = TripletMarginLoss(margin=margin, p=2)
     anchors, positives, negatives = [], [], []
     valid_triplets = 0
@@ -433,10 +433,11 @@ def triplet_loss_margin(mean, batch_labels, margin):
         valid_triplets += 1
 
     if valid_triplets > 0:
-        return triplet_loss_fn(
+        loss = triplet_loss_fn(
             torch.stack(anchors),
             torch.stack(positives),
             torch.stack(negatives)
         )
+        return factor * loss
     else:
         return torch.tensor(0.0, device=mean.device)

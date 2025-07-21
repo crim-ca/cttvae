@@ -7,13 +7,14 @@ params:
   epochs: 300
   batch_size: 128
   verbose: True
-  l2scale: 1e-5
+  l2scale: 0.00001
   loss_factor: 2
-  latent_dim: 32
+  latent_dim: 64
   embedding_dim: 128
-  nhead: 8
-  dim_feedforward: 512
-  dropout: 0.1282623
+  nhead: 4
+  dim_feedforward: 1024
+  dropout: 0.087793
   sampling_strategy: 'all' # possible values: 'minority' or 'all'
-  cond_strategy: 'specific' # possible values: 'specific', 'all_categories'
+  tbs_strategy: 'linear_mix' # possible values: 'linear_mix', 'uniform' or 'original'
+  lambda_scale: 0.5
   conditional_column: ${dataset.target_column}

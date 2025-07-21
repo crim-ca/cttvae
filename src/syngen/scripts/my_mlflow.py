@@ -33,8 +33,6 @@ os.environ["MLFLOW_TRACKING_PASSWORD"] = MLFLOW_TRACKING_PASSWORD
 # Initialize MLflow Client
 client = mlflow.MlflowClient()
 
-print(f"MLflow Tracking URI: {mlflow.get_tracking_uri()}")
-
 
 def get_next_version_number(experiment_name):
     """
@@ -202,6 +200,8 @@ def log_training_experiment(cfg:Config, datagen_method):
         experiment_name = f"OFFICIAL_{cfg.datagen_method.name}_{cfg.dataset.name}_seed{cfg.seed}_train"
     elif cfg.reproducibility:
         experiment_name = f"REPRODUCIBILITY_{cfg.datagen_method.name}_{cfg.dataset.name}_seed{cfg.seed}_train"
+    elif cfg.redo:
+        experiment_name = f"REDO_{cfg.datagen_method.name}_{cfg.dataset.name}_seed{cfg.seed}_train"
     else:
         experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_seed{cfg.seed}_train"
 
@@ -271,6 +271,8 @@ def log_eval_experiment(cfg:Config, mle_results, dcr_metrics, dcr_nndr_per_class
         experiment_name = f"OFFICIAL_{cfg.datagen_method.name}_{cfg.dataset.name}_{sampling}_seed{cfg.seed}_eval"
     elif cfg.reproducibility:
         experiment_name = f"REPRODUCIBILITY_{cfg.datagen_method.name}_{cfg.dataset.name}_{sampling}_seed{cfg.seed}_eval"
+    elif cfg.redo:
+        experiment_name = f"REDO_{cfg.datagen_method.name}_{cfg.dataset.name}_{sampling}_seed{cfg.seed}_eval"
     else:
         experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_{sampling}_seed{cfg.seed}_eval"
     

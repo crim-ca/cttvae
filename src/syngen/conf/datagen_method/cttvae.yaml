@@ -8,11 +8,13 @@ params:
   batch_size: 128
   verbose: True
   sampling_strategy: 'all' # possible values: 'minority' or 'all'
-  l2scale: 1e-5
+  l2scale: 0.0001
   loss_factor: 2
   latent_dim: 32
-  embedding_dim: 64
+  embedding_dim: 128
   nhead: 4
-  dim_feedforward: 2048
-  dropout: 0.08047
-  triplet_margin: 0.8673
+  dim_feedforward: 1024
+  dropout: 0.015444
+  triplet_margin: 0.350782
+  triplet_factor: 1
+  conditional_column: ${dataset.target_column}

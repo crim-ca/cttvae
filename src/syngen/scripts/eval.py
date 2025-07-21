@@ -324,7 +324,6 @@ def compute_density_error_WD_JSD(real_data, synthetic_data, num_columns):
             # Compute WD on standardized columns
             wd = wasserstein_distance(real_std, synth_std)
             _log.info(f"WD for numerical column {col}: {wd:.4f}")
-            # wd = wasserstein_distance(real_col, synth_col)
             errors_wd.append(wd)
         else:
             _log.info(f"Computing JSD for categorical column: {col}")
@@ -541,26 +540,10 @@ def evaluate_correlation(real_data, synthetic_data, cfg: Config):
     cat_cols = cfg.dataset.categorical_columns
     reconstructed_real = real_data.copy()
     reconstructed_synth = synthetic_data.copy()
-
-    # for col in cfg.dataset.categorical_columns:
-    #     prefix = f"cat__{col}_"
-    #     matching_cols = [c for c in real_data.columns if c.startswith(prefix)]
-    #     if matching_cols:
-    #         cat_map[col] = matching_cols
-    #         reconstructed_real[f"cat__{col}"] = real_data[matching_cols].idxmax(axis=1).str.replace(prefix, '')
-    #         reconstructed_synth[f"cat__{col}"] = synthetic_data[matching_cols].idxmax(axis=1).str.replace(prefix, '')
-    #     else:
-    #         _log.warning(f"No matching one-hot columns found for categorical column {col}")
-
-    # num_cols = [f"num__{col}" for col in cfg.dataset.numerical_columns]
-    # cat_cols = [f"cat__{col}" for col in cfg.dataset.categorical_columns]
     all_cols = num_cols + cat_cols
 
     real_corr_matrix = compute_mixed_correlation(reconstructed_real[all_cols], num_cols, cat_cols)
     synth_corr_matrix = compute_mixed_correlation(reconstructed_synth[all_cols], num_cols, cat_cols)
-
-    # real_corr_matrix = real_data[num_cols].corr(method='pearson')  # Pearson correlation matrix
-    # synth_corr_matrix = synthetic_data[num_cols].corr(method='pearson')
 
     # Save correlation matrices separately
     output_dir = f'{cfg.paths.results_dir}/{cfg.datagen_method.name}/{cfg.dataset.name}/{cfg.datagen_method.params.sampling_strategy}'
@@ -574,11 +557,6 @@ def evaluate_correlation(real_data, synthetic_data, cfg: Config):
 
     corr_error_plot_path = None
     corr_error_plot_path = plot_correlation_error(real_corr_matrix, synth_corr_matrix, cfg)
-
-    # compute improvement percentage wrt to baseline error (TBD)
-    # baseline_error = 0.0
-    # improvement = ((baseline_error - error_rate) / baseline_error) * 100
-    # print(f"Improvement: {improvement:.1f}% ↓")
 
     return error_rate, corr_error_plot_path
 
@@ -679,7 +657,6 @@ def run_evaluation(cfg: Config, training_run_id = None, gen_time = None):
     real_data = pd.read_csv(f"{cfg.paths.processed_data_dir}{cfg.dataset.splits.train.path}")
     test_data = pd.read_csv(f"{cfg.paths.processed_data_dir}{cfg.dataset.splits.test.path}")
     synthetic_data = pd.read_csv(f"{cfg.paths.synth_data_dir}{cfg.datagen_method.name}/{cfg.datagen_method.params.sampling_strategy}/{cfg.dataset.synthetic_path}")
-    # synthetic_data = pd.read_csv("/misc/data29-bs/syngen01/mlflow/artifacts/56/c7d007a10d704441b50fe3767f48fc1a/artifacts/synthetic_churn_modelling.csv") 
 
     fit_and_save_preprocessor(cfg, real_data)
 
@@ -710,10 +687,6 @@ def run_evaluation(cfg: Config, training_run_id = None, gen_time = None):
     )
     _log.info(f"DCR and NNDR metrics: {dcr_metrics}")
 
-    # real_data = preprocess(cfg, real_data)
-    # synthetic_data = preprocess(cfg, synthetic_data)
-    # test_data = preprocess(cfg, test_data)
-
     # Per-class DCR/NNDR
     dcr_nndr_per_class_records = []
     classes = sorted(real_data[target_col].unique())
@@ -741,9 +714,6 @@ def run_evaluation(cfg: Config, training_run_id = None, gen_time = None):
     _log.info("Computing average density errors...")
     avg_wd, avg_jsd = compute_density_error_WD_JSD(real_data, synthetic_data, numerical_columns)
     _log.info(f"'WD average (numerical columns)': {avg_wd}, 'JSD average (categorical columns)': {avg_jsd}")
-
-    # density_err_per_class_path = compute_density_error_per_class(real_data_preprocessed, synthetic_data_preprocessed, cfg)
-    # _log.info(f"Per-class density errors saved to: {density_err_per_class_path}")
 
     # Average density errors per class
     _log.info("Computing per-class density errors...")
