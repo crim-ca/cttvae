@@ -12,7 +12,7 @@ datagen: # Run the benchmark with default parameters
 
 # Run multiple experiments using Hydra
 multi_datagen:
-    python -m src.syngen.main --multirun datagen_method=cttvae,cttvae_tbs dataset=adult,default_cc launcher=slurm_gpu
+	python -m src.syngen.main --multirun datagen_method=cttvae,cttvae_tbs dataset=adult,default_cc launcher=slurm_gpu
 #########################################
 # Dev tools
 #########################################
