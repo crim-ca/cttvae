@@ -45,7 +45,24 @@ make lockfile
 
 The default seed value is 42, modify the `seed` parameter in `datagen.yaml` for another value or leave it empty for no seed.
 
-### 1. Run one method with one dataset
+### 1. Using a local MLflow tracking server
+Below is an opinionated, step‑by‑step recipe for running MLflow entirely on your workstation so every experiment is logged, searchable and reproducible.
+
+#### 1. Enable MLflow tracking in datagen.yaml
+To enable experiment tracking with MLflow, set the `mlflow` parameter to `True` in your `datagen.yaml` configuration file:
+```yaml
+mlflow: True
+```
+#### 2. Start a dedicated tracking server
+Run this once in a separate terminal:
+```bash
+mlflow server \
+  --backend-store-uri sqlite:///mlflow.db \
+  --default-artifact-root ./artifacts \
+  --host 0.0.0.0 --port 5000
+```
+
+### 2. Run one method with one dataset
 To train and evaluate one model on one dataset:
 1. Edit the `datagen.yaml` file located in the `src/syngen/conf` folder as instructed in that file.
 2. Ensure the `run_training` and `run_eval` parameters are set to `True`.
@@ -54,7 +71,7 @@ To train and evaluate one model on one dataset:
 python -m src.syngen.main
 ```
 
-### 2. Run multiple methods and datasets
+### 3. Run multiple methods and datasets
 To run benchmarks across multiple models and datasets with Hydra, use the following command:
 ```bash
 python -m src.syngen.main --multirun datagen_method=cttvae,cttvae_tbs dataset=adult,default_cc launcher=slurm_gpu
@@ -62,7 +79,7 @@ python -m src.syngen.main --multirun datagen_method=cttvae,cttvae_tbs dataset=ad
    - Replace `datagen_method`, `dataset`, and `launcher` with your desired values.
    - The `launcher` parameter is optional and can be configured for GPU execution (e.g., Slurm). Default value is `null`
 
-### 3. Results
+### 4. Results
 Results, models, and data are stored in directories specified in the `datagen.yaml` file. Below are the different paths to define:
 
 - **Raw Data**: Define `paths.raw_data_dir` for the path where your raw data is stored.
