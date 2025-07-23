@@ -18,10 +18,9 @@ src/syngen/baselines/qolmat/**
 src/syngen/conf/datagen_method/tabdiff.yaml
 # src/syngen/utils_train.py
 src/syngen/local/**
-!conf/local/.gitkeep
+# !conf/local/.gitkeep
 
-# ignore potentially sensitive credentials files
-conf/**/*credentials*
+catboost_info/**
 
 # ignore everything in the following folders
 data/**
@@ -36,6 +35,9 @@ data/**
 !data/01_raw/companies.csv
 !data/01_raw/reviews.csv
 !data/01_raw/shuttles.xlsx
+
+# Ensure credentials.yml is tracked
+!credentials.yml
 
 # ignore kedro-viz metadata
 .viz
@@ -174,3 +176,4 @@ venv.bak/
 
 # mlflow local runs
 mlruns/*
+mlflow.db
