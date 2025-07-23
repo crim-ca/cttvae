@@ -1,0 +1,5 @@
+name: smoteenc
+
+params:
+  sampling_strategy: 'all'  # possible values: 'minority' or 'all'
+  categorical_features: ${dataset.categorical_columns}

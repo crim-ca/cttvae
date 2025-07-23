@@ -2,9 +2,14 @@ name: machine_predictive_maintenance
 
 target_column: "Target"
 
-preprocess:
-  num_columns: ["Air temperature [K]", "Process temperature [K]", "Rotational speed [rpm]", "Torque [Nm]", "Tool wear [min]"]
-  cat_columns: ['Type', 'Failure Type']
+numerical_columns: ["Air temperature", "Process temperature", "Rotational speed", "Torque", "Tool wear"]
+categorical_columns: ['Type']
+original_order: ['Type', 'Air temperature', 'Process temperature', 'Rotational speed', 'Torque', 'Tool wear', 'Target']
+
+conditional_column: "Target"
+conditional_value: 1
+
+problem_type: {"Classification": "Target"}
 
 splits:
   train:

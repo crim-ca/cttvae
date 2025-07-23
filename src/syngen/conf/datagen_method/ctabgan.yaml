@@ -1,0 +1,21 @@
+name: ctabgan
+
+model_filename: ctabgan.pkl
+
+
+params:
+  epochs: 250
+  batch_size: 64
+  categorical_columns: ${dataset.categorical_columns}
+  log_columns: []
+  mixed_columns: {}
+  general_columns: []
+  non_categorical_columns: ${dataset.numerical_columns}
+  integer_columns: []
+  problem_type: ${dataset.problem_type}
+  class_dim: [128, 128, 128]
+  random_dim: 100
+  num_channels: 32
+  l2scale: 0.00000861
+  lr: 0.0011
+  sampling_strategy: 'all'  # possible values: 'minority' or 'all'

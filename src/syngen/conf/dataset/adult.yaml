@@ -1,0 +1,23 @@
+name: adult
+
+target_column: "income"
+numerical_columns: ['age', 'fnlwgt', 'education.num', 'capital.gain', 'capital.loss', 'hours.per.week']
+categorical_columns: ['workclass', 'education', 'marital.status', 'occupation', 'relationship', 'race', 'sex', 'native.country']
+original_order: ['age', 'workclass', 'fnlwgt', 'education', 'marital.status', 'occupation', 'relationship', 'race', 'sex', 'capital.gain', 'capital.loss', 'hours.per.week', 'native.country', 'income']
+
+conditional_column: "income"
+conditional_value: 1
+
+problem_type: {"Classification": "income"}
+
+splits:
+  train:
+    path: train_adult.csv
+    size: 0.8
+    shuffle_seed: 42
+  test:
+    path: test_adult.csv
+    size: 0.2
+    shuffle_seed: 42
+
+synthetic_path: synthetic_adult.csv
