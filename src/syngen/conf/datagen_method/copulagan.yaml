@@ -2,10 +2,11 @@ name: copulagan
 
 model_filename: copulagan.pkl
 
-
+# commented values correspond to hyperparameters for 'default_cc' dataset
+# if there are no comments then the value is the same for both
 params:
-  epochs: 200
-  batch_size: 64
-  pac: 1
+  epochs: 250
+  batch_size: 500
+  pac: 10
   verbose: True
   sampling_strategy: 'all' # possible values: 'minority' or 'all'

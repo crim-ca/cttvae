@@ -10,6 +10,7 @@ This is the official code for our paper "Latent Space Structuring for Conditiona
 - Python = 3.11.11
 - Conda = 23.3.1
 - Mamba = 1.4.2
+- Cuda = 12.4
 
 ## Installation
 
@@ -66,7 +67,8 @@ mlflow server \
 To train and evaluate one model on one dataset:
 1. Edit the `datagen.yaml` file located in the `src/syngen/conf` folder as instructed in that file.
 2. Ensure the `run_training` and `run_eval` parameters are set to `True`.
-3. Run the following command from the terminal at the same level as the `src` folder:
+3. The default hyperparameters are for the default dataset available 'vehicle_insurance_claim'. Commented values are for 'default_cc'.
+4. Run the following command from the terminal at the same level as the `src` folder:
 ```bash
 python -m src.syngen.main
 ```
@@ -74,7 +76,7 @@ python -m src.syngen.main
 ### 3. Run multiple methods and datasets
 To run benchmarks across multiple models and datasets with Hydra, use the following command:
 ```bash
-python -m src.syngen.main --multirun datagen_method=cttvae,cttvae_tbs dataset=adult,default_cc launcher=slurm_gpu
+python -m src.syngen.main --multirun datagen_method=cttvae,cttvae_tbs dataset=vehicle_insurance_claim,default_cc launcher=slurm_gpu
 ```
    - Replace `datagen_method`, `dataset`, and `launcher` with your desired values.
    - The `launcher` parameter is optional and can be configured for GPU execution (e.g., Slurm). Default value is `null`
@@ -89,6 +91,16 @@ Results, models, and data are stored in directories specified in the `datagen.ya
 - **Trained Models and Metrics**: Define `paths.datagen_methods_dir` for the path where trained models and training metrics (e.g., loss plots and values) are stored.
 - **MLE Models**: Define `paths.MLE_models_dir` for the path where trained models for the Machine Learning Efficacy (MLE) score are stored.
 - **Evaluation Results**: Define `paths.results_dir` for the path where evaluation results (e.g., metrics, logs) are stored.
+
+
+## Dataset Licenses
+
+This project includes the following publicly available datasets:
+
+- [**Default of Credit Card Clients**](https://archive.ics.uci.edu/dataset/350/default+of+credit+card+clients): Available from the UCI Machine Learning Repository. Licensed under a Creative Commons Attribution 4.0 International (CC BY 4.0) license.
+- [**Vehicle Insurance Claim**](https://www.kaggle.com/datasets/shivamb/vehicle-claim-fraud-detection): Available from the UCI Machine Learning Repository. Licensed under a CC0: Public Domain license.
+
+These datasets are included solely for research and educational purposes. Please refer to the original sources for full licensing terms.
 
 
 

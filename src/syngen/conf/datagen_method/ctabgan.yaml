@@ -2,9 +2,10 @@ name: ctabgan
 
 model_filename: ctabgan.pkl
 
-
+# commented values correspond to hyperparameters for 'default_cc' dataset
+# if there are no comments then the value is the same for both
 params:
-  epochs: 250
+  epochs: 250  # 50
   batch_size: 64
   categorical_columns: ${dataset.categorical_columns}
   log_columns: []
@@ -13,9 +14,9 @@ params:
   non_categorical_columns: ${dataset.numerical_columns}
   integer_columns: []
   problem_type: ${dataset.problem_type}
-  class_dim: [128, 128, 128]
-  random_dim: 100
-  num_channels: 32
-  l2scale: 0.00000861
-  lr: 0.0011
+  class_dim: [128, 128, 128]  # [256, 256, 256]
+  random_dim: 128
+  num_channels: 128
+  l2scale: 0.000005  # 0.000003
+  lr: 0.00286  # 0.00503
   sampling_strategy: 'all'  # possible values: 'minority' or 'all'
