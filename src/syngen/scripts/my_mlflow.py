@@ -196,14 +196,7 @@ def log_training_experiment(cfg:Config, datagen_method):
     """
     Logs for data generation methods training.
     """
-    if cfg.official:
-        experiment_name = f"OFFICIAL_{cfg.datagen_method.name}_{cfg.dataset.name}_seed{cfg.seed}_train"
-    elif cfg.reproducibility:
-        experiment_name = f"REPRODUCIBILITY_{cfg.datagen_method.name}_{cfg.dataset.name}_seed{cfg.seed}_train"
-    elif cfg.redo:
-        experiment_name = f"REDO_{cfg.datagen_method.name}_{cfg.dataset.name}_seed{cfg.seed}_train"
-    else:
-        experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_seed{cfg.seed}_train"
+    experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_seed{cfg.seed}_train"
 
     # Get the next available version number
     next_version = get_next_version_number(experiment_name)
@@ -267,14 +260,7 @@ def log_eval_experiment(cfg:Config, mle_results, dcr_metrics, dcr_nndr_per_class
                         corr_results, matrix_path, ft_distr_path, ft_distr_paths_per_class, training_run_id=None, gen_time=None):
     sampling = cfg.datagen_method.params.sampling_strategy
 
-    if cfg.official:
-        experiment_name = f"OFFICIAL_{cfg.datagen_method.name}_{cfg.dataset.name}_{sampling}_seed{cfg.seed}_eval"
-    elif cfg.reproducibility:
-        experiment_name = f"REPRODUCIBILITY_{cfg.datagen_method.name}_{cfg.dataset.name}_{sampling}_seed{cfg.seed}_eval"
-    elif cfg.redo:
-        experiment_name = f"REDO_{cfg.datagen_method.name}_{cfg.dataset.name}_{sampling}_seed{cfg.seed}_eval"
-    else:
-        experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_{sampling}_seed{cfg.seed}_eval"
+    experiment_name = f"{cfg.datagen_method.name}_{cfg.dataset.name}_{sampling}_seed{cfg.seed}_eval"
     
     next_version = get_next_version_number(experiment_name)
     run_name = f"experiment_{cfg.datagen_method.params.sampling_strategy}_version_{next_version}"

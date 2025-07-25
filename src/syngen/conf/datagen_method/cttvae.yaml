@@ -2,19 +2,20 @@ name: cttvae
 
 model_filename: cttvae.pt
 
-
+# commented values correspond to hyperparameters for 'default_cc' dataset
+# if there are no comments then the value is the same for both
 params:
   epochs: 300
-  batch_size: 128
+  batch_size: 64  # 128
   verbose: True
   sampling_strategy: 'all' # possible values: 'minority' or 'all'
-  l2scale: 0.0001
+  l2scale: 0.00001  # 0.001
   loss_factor: 2
-  latent_dim: 32
-  embedding_dim: 128
+  latent_dim: 64
+  embedding_dim: 64
   nhead: 4
-  dim_feedforward: 1024
-  dropout: 0.015444
-  triplet_margin: 0.350782
+  dim_feedforward: 2048
+  dropout: 0.057966  # 0.136098
+  triplet_margin: 0.635605  # 0.245641
   triplet_factor: 1
   conditional_column: ${dataset.target_column}

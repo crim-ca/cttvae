@@ -2,10 +2,11 @@ name: ctgan
 
 model_filename: ctgan.pkl
 
-
+# commented values correspond to hyperparameters for 'default_cc' dataset
+# if there are no comments then the value is the same for both
 params:
-  epochs: 300
-  batch_size: 64
-  pac: 1
+  epochs: 250  # 200
+  batch_size: 500  # 64
+  pac: 10  # 1
   verbose: True
   sampling_strategy: 'all' # possible values: 'minority' or 'all'
