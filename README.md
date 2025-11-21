@@ -112,9 +112,5 @@ Anonymous for now.
 
 This project is licensed under [LICENSE_NAME]. Please see the `LICENSE` file for more details.
 
-## Project Status
-
-Actively developed and tested. Paper submitted to AAAI 2026.
-
 ## Citing the Paper
 If you use this code in your research, please cite our paper:
