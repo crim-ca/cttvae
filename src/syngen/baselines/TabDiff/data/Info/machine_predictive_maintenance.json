@@ -1,0 +1,13 @@
+{
+    "name": "machine_predictive_maintenance",
+    "task_type": "binclass",
+    "header": null,
+    "column_names": ["Type", "Air temperature", "Process temperature", "Rotational speed", "Torque", "Tool wear", "Target"],
+    "num_col_idx": [1, 2, 3, 4, 5],
+    "cat_col_idx": [0],
+    "target_col_idx": [6],
+    "file_type": "csv",
+    "data_path": "data/machine_predictive_maintenance/machine_predictive_maintenance.csv",
+    "val_path": null,
+    "test_path": null
+}

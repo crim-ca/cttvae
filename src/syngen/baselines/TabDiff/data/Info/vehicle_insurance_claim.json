@@ -1,0 +1,20 @@
+{
+    "name": "vehicle_insurance_claim",
+    "task_type": "binclass",
+    "header": null,
+    "column_names": ["Month", "WeekOfMonth", "DayOfWeek", "Make", "AccidentArea",
+       "DayOfWeekClaimed", "MonthClaimed", "WeekOfMonthClaimed", "Sex",
+       "MaritalStatus", "Age", "Fault", "PolicyType", "VehicleCategory",
+       "VehiclePrice", "FraudFound_P", "Deductible", "DriverRating",
+       "Days_Policy_Accident", "Days_Policy_Claim", "PastNumberOfClaims",
+       "AgeOfVehicle", "AgeOfPolicyHolder", "PoliceReportFiled",
+       "WitnessPresent", "AgentType", "NumberOfSuppliments",
+       "AddressChange_Claim", "NumberOfCars", "Year", "BasePolicy"],
+    "num_col_idx": [10],
+    "cat_col_idx": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
+    "target_col_idx": [15],
+    "file_type": "csv",
+    "data_path": "data/vehicle_insurance_claim/vehicle_insurance_claim.csv",
+    "val_path": null,
+    "test_path": null
+}
