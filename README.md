@@ -1,6 +1,8 @@
 # CTTVAE: Generating Synthetic Tabular Data with Transformer-based VAEs
 
-This is the official code for our paper "Latent Space Structuring for Conditional Tabular Data Generation on Imbalanced Datasets" ([paper]()).
+This is the official code for our paper  
+**CTTVAE: Latent Space Structuring for Conditional Tabular Data Generation on Imbalanced Datasets**  
+([link to paper on arXiv](https://arxiv.org/abs/2602.03641)).
 
 ## Folder Structure
 - `src/`: Contains the main source code for the project.
@@ -106,11 +108,25 @@ These datasets are included solely for research and educational purposes. Please
 
 ## Authors and Acknowledgment
 
-Anonymous for now.
+- **Milosh Devic** — milosh.devic@gmail.com  
+- **Jordan Gierschendorf** — jordan.gierschendorf@crim.ca  
+- **David Garson** — david.garson@crim.ca  
 
 ## License
 
-This project is licensed under [LICENSE_NAME]. Please see the `LICENSE` file for more details.
+This project is licensed under the **MIT License**.  
+See the `LICENSE` file for more details.
 
 ## Citing the Paper
 If you use this code in your research, please cite our paper:
+
+```bibtex
+@misc{devic2026cttvaelatentspacestructuring,
+  title={CTTVAE: Latent Space Structuring for Conditional Tabular Data Generation on Imbalanced Datasets},
+  author={Milosh Devic and Jordan Gierschendorf and David Garson},
+  year={2026},
+  eprint={2602.03641},
+  archivePrefix={arXiv},
+  primaryClass={cs.LG},
+  url={https://arxiv.org/abs/2602.03641}
+}
