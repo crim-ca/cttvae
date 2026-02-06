@@ -4,6 +4,20 @@ This is the official code for our paper
 **CTTVAE: Latent Space Structuring for Conditional Tabular Data Generation on Imbalanced Datasets**  
 ([link to paper on arXiv](https://arxiv.org/abs/2602.03641)).
 
+## Authors
+---
+- **Milosh Devic**, milosh.devic@gmail.com  
+- **Jordan Gierschendorf**, jordan.gierschendorf@crim.ca  
+- **David Garson**, david.garson@crim.ca  
+
+## Abstract
+---
+Generating synthetic tabular data under severe class imbalance is essential for domains where rare but high-impact events drive decision-making. However, most generative models either overlook minority groups or fail to produce samples that are useful for downstream learning. We introduce CTTVAE, a Conditional Transformer-based Tabular Variational Autoencoder equipped with two complementary mechanisms: (i) a class-aware triplet margin loss that restructures the latent space for sharper intra-class compactness and inter-class separation, and (ii) a training-by-sampling strategy that adaptively increases exposure to underrepresented groups. Together, these components form CTTVAE+TBS, a framework that consistently yields more representative and utility-aligned samples without destabilizing training. Across six real-world benchmarks, CTTVAE+TBS achieves the strongest downstream utility on minority classes, often surpassing models trained on the original imbalanced data while maintaining competitive fidelity and bridging the gap for privacy for interpolation-based sampling methods and deep generative methods. Ablation studies further confirm that both latent structuring and targeted sampling contribute to these gains. By explicitly prioritizing downstream performance in rare categories, CTTVAE+TBS provides a robust and interpretable solution for conditional tabular data generation, with direct applicability to industries such as healthcare, fraud detection, and predictive maintenance where even small gains in minority cases can be critical.
+
+## Visualization of the Conditional Generation Mechanism
+---
+![Texte](cttvae_conditional_generation.png)
+
 ## Folder Structure
 - `src/`: Contains the main source code for the project.
 - `conf/`: Configuration files, including `datagen.yaml`.
@@ -15,6 +29,7 @@ This is the official code for our paper
 - Cuda = 12.4
 
 ## Installation
+---
 
 You must have `conda` and `mamba` installed beforehand.
 
@@ -45,6 +60,7 @@ make lockfile
 ```
 
 ## Running Experiments
+---
 
 The default seed value is 42, modify the `seed` parameter in `datagen.yaml` for another value or leave it empty for no seed.
 
@@ -96,6 +112,7 @@ Results, models, and data are stored in directories specified in the `datagen.ya
 
 
 ## Dataset Licenses
+---
 
 This project includes the following publicly available datasets:
 
@@ -105,19 +122,14 @@ This project includes the following publicly available datasets:
 These datasets are included solely for research and educational purposes. Please refer to the original sources for full licensing terms.
 
 
-
-## Authors and Acknowledgment
-
-- **Milosh Devic** — milosh.devic@gmail.com  
-- **Jordan Gierschendorf** — jordan.gierschendorf@crim.ca  
-- **David Garson** — david.garson@crim.ca  
-
 ## License
+---
 
 This project is licensed under the **MIT License**.  
 See the `LICENSE` file for more details.
 
 ## Citing the Paper
+---
 If you use this code in your research, please cite our paper:
 
 ```bibtex
