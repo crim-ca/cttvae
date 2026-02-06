@@ -1,0 +1,188 @@
+cff-version: 1.2.0
+message: If you use this standard or software, please cite it using the metadata from this file.
+title: CTTVAE: Latent Space Structuring for Conditional Tabular Data Generation on Imbalanced Datasets
+type: software
+keywords:
+  - Machine Learning
+  - Model
+  - Synthetic Data
+  - CTTVAE
+url: "https://github.com/"
+repository-code: "https://github.com/"
+license: Apache-2.0
+license-url: https://github.com/stac-extensions/mlm/blob/main/LICENSE
+identifiers:
+  - type: doi
+    value: "10.48550/arXiv.2602.03641"
+    description: ""
+  - type: url
+    value: "https://stac-extensions.github.io/mlm/"
+    description: ""
+contact:
+  - given-names: Milosh
+    family-names: Devic
+    email: milosh.devic@gmail.com
+    affiliation: Computer Research Institute of Montréal (CRIM)
+  - given-names: Jordan
+    family-names: Gierschendorf
+    email: jordan.gierschendorf@crim.ca
+    affiliation: Computer Research Institute of Montréal (CRIM)
+  - given-names: David
+    family-names: Garson
+    email: david.garson@crim.ca
+    affiliation: Computer Research Institute of Montréal (CRIM)
+authors: &authors
+  - given-names: Milosh
+    family-names: Devic
+    email: milosh.devic@gmail.com
+    affiliation: Computer Research Institute of Montréal (CRIM)
+  - given-names: Jordan
+    family-names: Gierschendorf
+    email: jordan.gierschendorf@crim.ca
+    affiliation: Computer Research Institute of Montréal (CRIM)
+  - given-names: David
+    family-names: Garson
+    email: david.garson@crim.ca
+    affiliation: Computer Research Institute of Montréal (CRIM)
+  - &crim
+    name: Computer Research Institute of Montréal
+    city: Montréal
+    region: Québec
+    alias: CRIM
+    website: "https://www.crim.ca/"
+    email: info@crim.ca
+    tel: 1 (514) 840-1234
+    country: CA
+    post-code: H3N 1M3
+    address: "101 – 405, avenue Ogilvy"
+
+references:
+  - type: software-code
+    title: "CTTVAE: Latent Space Structuring for Conditional Tabular Data Generation on Imbalanced Datasets"
+    keywords:
+        - Machine Learning
+        - Model
+        - Synthetic Data
+        - CTTVAE
+    repository-code: "https://github.com/stac-extensions/mlm/tree/main/stac_model"
+    repository-artifact: "https://pypi.org/project/stac-model/"
+    url: "https://github.com/stac-extensions/mlm/blob/main/README_STAC_MODEL.md"
+    authors:
+      - given-names: Milosh
+        family-names: Devic
+        email: milosh.devic@gmail.com
+        affiliation: Computer Research Institute of Montréal (CRIM)
+      - given-names: Jordan
+        family-names: Gierschendorf
+        email: jordan.gierschendorf@crim.ca
+        affiliation: Computer Research Institute of Montréal (CRIM)
+      - given-names: David
+        family-names: Garson
+        email: david.garson@crim.ca
+        affiliation: Computer Research Institute of Montréal (CRIM)
+
+  - type: standard
+    title: STAC MLM specification
+    authors: *authors
+    identifiers:
+    - type: url
+      value: "https://stac-extensions.github.io/mlm/v1.5.1/schema.json"
+      description: "Latest extension URL used in 'stac_extensions' references."
+    - type: url
+      value: "https://stac-extensions.github.io/mlm/"
+      description: "Generic URL of the MLM extension schema versions for 'stac_extensions' references."
+
+  - type: software-code
+    title: "Archive repository of the STAC MLM specification."
+    repository-code: "https://github.com/crim-ca/mlm-extension"
+    authors: *authors
+    identifiers:
+    - type: url
+      value: "https://crim-ca.github.io/mlm-extension/v1.3.0/schema.json"
+      description: "Archive extension URL used in 'stac_extensions' references."
+    - type: url
+      value: "https://crim-ca.github.io/mlm-extension/"
+      description: "Generic URL of the archived MLM extension schema versions for 'stac_extensions' references."
+
+  - type: report
+    title: Project CCCOT03 – Technical Report
+    abstract: "Project CCCOT03: Proposal for a STAC Extension for Deep Learning Models"
+    keywords:
+      - dlm
+      - Deep Learning
+      - Model
+      - STAC
+    repository: "https://raw.githubusercontent.com/crim-ca/CCCOT03/main/CCCOT03_Rapport%20Final_FINAL_EN.pdf"
+    repository-code: "https://github.com/crim-ca/dlm-extension"
+    license: Apache-2.0
+    license-url: https://github.com/crim-ca/dlm-extension/blob/main/LICENSE
+    date-released: "2020-12-14"
+    languages:
+      - en
+    doi: "10.48550/arXiv.2602.03641"
+    url: "https://www.researchgate.net/publication/349003427"
+    institution: *crim
+    authors:
+      - given-names: Milosh
+        family-names: Devic
+        email: milosh.devic@gmail.com
+        affiliation: Computer Research Institute of Montréal (CRIM)
+      - given-names: Jordan
+        family-names: Gierschendorf
+        email: jordan.gierschendorf@crim.ca
+        affiliation: Computer Research Institute of Montréal (CRIM)
+      - given-names: David
+        family-names: Garson
+        email: david.garson@crim.ca
+        affiliation: Computer Research Institute of Montréal (CRIM)
+      - name: Computer Research Institute of Montréal
+        city: Montréal
+        region: Québec
+        alias: CRIM
+        website: "https://www.crim.ca/"
+        email: info@crim.ca
+        tel: 1 (514) 840-1234
+        country: CA
+        post-code: H3N 1M3
+        address: "101 – 405, avenue Ogilvy"
+
+preferred-citation:
+  type: arxiv-paper
+  doi: "10.48550/arXiv.2602.03641"
+  title: CTTVAE: Latent Space Structuring for Conditional Tabular Data Generation on Imbalanced Datasets
+  date-published: "2026-02-03"
+  year: 2026
+  month: 02
+  pages: 24
+  languages:
+    - en
+  abstract: >-
+    Generating synthetic tabular data under severe class imbalance is essential for domains where rare but high-impact events drive decision-making. However, most generative models either overlook minority groups or fail to produce samples that are useful for downstream learning. We introduce CTTVAE, a Conditional Transformer-based Tabular Variational Autoencoder equipped with two complementary mechanisms: (i) a class-aware triplet margin loss that restructures the latent space for sharper intra-class compactness and inter-class separation, and (ii) a training-by-sampling strategy that adaptively increases exposure to underrepresented groups. Together, these components form CTTVAE+TBS, a framework that consistently yields more representative and utility-aligned samples without destabilizing training. Across six real-world benchmarks, CTTVAE+TBS achieves the strongest downstream utility on minority classes, often surpassing models trained on the original imbalanced data while maintaining competitive fidelity and bridging the gap for privacy for interpolation-based sampling methods and deep generative methods. Ablation studies further confirm that both latent structuring and targeted sampling contribute to these gains. By explicitly prioritizing downstream performance in rare categories, CTTVAE+TBS provides a robust and interpretable solution for conditional tabular data generation, with direct applicability to industries such as healthcare, fraud detection, and predictive maintenance where even small gains in minority cases can be critical.
+  keywords:
+    - STAC
+    - Catalog
+    - Machine Learning
+    - Spatio-Temporal Models
+    - Search
+  contact:
+    - given-names: Francis
+      family-names: Charette-Migneault
+      email: francis.charette-migneault@crim.ca
+      affiliation: Computer Research Institute of Montréal (CRIM)
+      orcid: "https://orcid.org/0000-0003-4862-3349"
+  authors:
+    - given-names: Francis
+      family-names: Charette-Migneault
+      email: francis.charette-migneault@crim.ca
+      affiliation: Computer Research Institute of Montréal (CRIM)
+      orcid: "https://orcid.org/0000-0003-4862-3349"
+    - given-names: Ryan
+      family-names: Avery
+      email: ryan@wherobots.com
+      affiliation: "Wherobots, Inc."
+      orcid: "https://orcid.org/0000-0001-7392-1474"
+    - given-names: Brian
+      family-names: Pondi
+      email: brian.pondi@uni-muenster.de
+      affiliation: "Institute for Geoinformatics, University of Münster"
+      orcid: "https://orcid.org/0009-0008-0367-1690"
