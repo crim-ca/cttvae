@@ -1,8 +1,6 @@
 # CTTVAE: Generating Synthetic Tabular Data with Transformer-based VAEs
 
-This is the official code for our paper  
-**CTTVAE: Latent Space Structuring for Conditional Tabular Data Generation on Imbalanced Datasets**  
-([link to paper on arXiv](https://arxiv.org/abs/2602.03641)).
+This is the official code for our paper **CTTVAE: Latent Space Structuring for Conditional Tabular Data Generation on Imbalanced Datasets** ([link to paper on arXiv](https://arxiv.org/abs/2602.03641)).
 
 ## Authors
 ---
