@@ -9,14 +9,14 @@ keywords:
   - CTTVAE
 url: "https://github.com/"
 repository-code: "https://github.com/"
-license: Apache-2.0
-license-url: https://github.com/stac-extensions/mlm/blob/main/LICENSE
+license: MIT
+license-url: https://github.com/cttvaeLICENSE
 identifiers:
   - type: doi
     value: "10.48550/arXiv.2602.03641"
     description: ""
   - type: url
-    value: "https://stac-extensions.github.io/mlm/"
+    value: "https://cttvae.github.io"
     description: ""
 contact:
   - given-names: Milosh
@@ -64,9 +64,8 @@ references:
         - Model
         - Synthetic Data
         - CTTVAE
-    repository-code: "https://github.com/stac-extensions/mlm/tree/main/stac_model"
-    repository-artifact: "https://pypi.org/project/stac-model/"
-    url: "https://github.com/stac-extensions/mlm/blob/main/README_STAC_MODEL.md"
+    repository-code: "https://github.com/cttvae"
+    url: "https://github.com/cttvae/README.md"
     authors:
       - given-names: Milosh
         family-names: Devic
@@ -80,71 +79,6 @@ references:
         family-names: Garson
         email: david.garson@crim.ca
         affiliation: Computer Research Institute of Montréal (CRIM)
-
-  - type: standard
-    title: STAC MLM specification
-    authors: *authors
-    identifiers:
-    - type: url
-      value: "https://stac-extensions.github.io/mlm/v1.5.1/schema.json"
-      description: "Latest extension URL used in 'stac_extensions' references."
-    - type: url
-      value: "https://stac-extensions.github.io/mlm/"
-      description: "Generic URL of the MLM extension schema versions for 'stac_extensions' references."
-
-  - type: software-code
-    title: "Archive repository of the STAC MLM specification."
-    repository-code: "https://github.com/crim-ca/mlm-extension"
-    authors: *authors
-    identifiers:
-    - type: url
-      value: "https://crim-ca.github.io/mlm-extension/v1.3.0/schema.json"
-      description: "Archive extension URL used in 'stac_extensions' references."
-    - type: url
-      value: "https://crim-ca.github.io/mlm-extension/"
-      description: "Generic URL of the archived MLM extension schema versions for 'stac_extensions' references."
-
-  - type: report
-    title: Project CCCOT03 – Technical Report
-    abstract: "Project CCCOT03: Proposal for a STAC Extension for Deep Learning Models"
-    keywords:
-      - Machine Learning
-      - Model
-      - Synthetic Data
-      - CTTVAE
-    repository: "https://raw.githubusercontent.com/crim-ca/CCCOT03/main/CCCOT03_Rapport%20Final_FINAL_EN.pdf"
-    repository-code: "https://github.com/crim-ca/dlm-extension"
-    license: Apache-2.0
-    license-url: https://github.com/crim-ca/dlm-extension/blob/main/LICENSE
-    date-released: "2020-12-14"
-    languages:
-      - en
-    doi: "10.48550/arXiv.2602.03641"
-    url: "https://www.researchgate.net/publication/349003427"
-    institution: *crim
-    authors:
-      - given-names: Milosh
-        family-names: Devic
-        email: milosh.devic@gmail.com
-        affiliation: Computer Research Institute of Montréal (CRIM)
-      - given-names: Jordan
-        family-names: Gierschendorf
-        email: jordan.gierschendorf@crim.ca
-        affiliation: Computer Research Institute of Montréal (CRIM)
-      - given-names: David
-        family-names: Garson
-        email: david.garson@crim.ca
-        affiliation: Computer Research Institute of Montréal (CRIM)
-      - name: Computer Research Institute of Montréal
-        city: Montréal
-        region: Québec
-        alias: CRIM
-        website: "https://www.crim.ca/"
-        email: info@crim.ca
-        tel: 1 (514) 840-1234
-        country: CA
-        post-code: H3N 1M3
-        address: "101 – 405, avenue Ogilvy"
 
 preferred-citation:
   type: arxiv-paper
