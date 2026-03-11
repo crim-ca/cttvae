@@ -123,7 +123,7 @@ These datasets are included solely for research and educational purposes. Please
 ## License
 ---
 
-This project is licensed under the **MIT License**.  
+This project is licensed under the **CC BY-SA 4.0**.  
 See the `LICENSE` file for more details.
 
 ## Citing the Paper
