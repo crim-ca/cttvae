@@ -1,16 +1,16 @@
 cff-version: 1.2.0
 message: If you use this standard or software, please cite it using the metadata from this file.
-title: CTTVAE: Latent Space Structuring for Conditional Tabular Data Generation on Imbalanced Datasets
+title: "CTTVAE: Latent Space Structuring for Conditional Tabular Data Generation on Imbalanced Datasets"
 type: software
 keywords:
   - Machine Learning
   - Model
   - Synthetic Data
   - CTTVAE
-url: "https://github.com/"
-repository-code: "https://github.com/"
+url: "https://github.com/crim-ca/cttvae"
+repository-code: "https://github.com/crim-ca/cttvae"
 license: MIT
-license-url: https://github.com/cttvaeLICENSE
+license-url: "https://github.com/crim-ca/cttvae/blob/main/LICENSE%"
 identifiers:
   - type: doi
     value: "10.48550/arXiv.2602.03641"
@@ -64,21 +64,9 @@ references:
         - Model
         - Synthetic Data
         - CTTVAE
-    repository-code: "https://github.com/cttvae"
-    url: "https://github.com/cttvae/README.md"
-    authors:
-      - given-names: Milosh
-        family-names: Devic
-        email: milosh.devic@gmail.com
-        affiliation: Computer Research Institute of Montréal (CRIM)
-      - given-names: Jordan
-        family-names: Gierschendorf
-        email: jordan.gierschendorf@crim.ca
-        affiliation: Computer Research Institute of Montréal (CRIM)
-      - given-names: David
-        family-names: Garson
-        email: david.garson@crim.ca
-        affiliation: Computer Research Institute of Montréal (CRIM)
+    repository-code: "https://github.com/crim-ca/cttvae"
+    url: "https://github.com/crim-ca/cttvae/README.md"
+    authors: *authors
 
 preferred-citation:
   type: arxiv-paper
@@ -97,29 +85,5 @@ preferred-citation:
     - Model
     - Synthetic Data
     - CTTVAE
-  contact:
-    - given-names: Milosh
-      family-names: Devic
-      email: milosh.devic@gmail.com
-      affiliation: Computer Research Institute of Montréal (CRIM)
-    - given-names: Jordan
-      family-names: Gierschendorf
-      email: jordan.gierschendorf@crim.ca
-      affiliation: Computer Research Institute of Montréal (CRIM)
-    - given-names: David
-      family-names: Garson
-      email: david.garson@crim.ca
-      affiliation: Computer Research Institute of Montréal (CRIM)
-  authors: &authors
-    - given-names: Milosh
-      family-names: Devic
-      email: milosh.devic@gmail.com
-      affiliation: Computer Research Institute of Montréal (CRIM)
-    - given-names: Jordan
-      family-names: Gierschendorf
-      email: jordan.gierschendorf@crim.ca
-      affiliation: Computer Research Institute of Montréal (CRIM)
-    - given-names: David
-      family-names: Garson
-      email: david.garson@crim.ca
-      affiliation: Computer Research Institute of Montréal (CRIM)
+  contact: *authors
+  authors: *authors
