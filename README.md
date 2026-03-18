@@ -126,11 +126,11 @@ These datasets are included solely for research and educational purposes. Please
 ---
 
 This project is licensed under the **MIT** license.  
-See the `LICENSE` file for more details.
+See the [`LICENSE`](./LICENSE) file for more details.
 
 ## Citing the Paper
 ---
-If you use this code in your research, please cite our paper:
+If you use this code in your research, please cite our paper (see [`CITATION.cff`](./CITATION.cff) for more details):
 
 ```bibtex
 @misc{devic2026cttvaelatentspacestructuring,
@@ -142,5 +142,3 @@ If you use this code in your research, please cite our paper:
   primaryClass={cs.LG},
   url={https://arxiv.org/abs/2602.03641}
 }
-
-See [`CITATION.cff`](./CITATION.cff) and [`LICENSE`](./LICENSE).
