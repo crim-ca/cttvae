@@ -1,5 +1,7 @@
 # CTTVAE: Generating Synthetic Tabular Data with Transformer-based VAEs
 
+![DOI](https://img.shields.io/badge/10.48550%2FarXiv.2602.03641-blue?logo=arxiv&label=DOI)
+
 This is the official code for our paper **"CTTVAE: Latent Space Structuring for Conditional Tabular Data Generation on Imbalanced Datasets"** ([link to paper on arXiv](https://arxiv.org/abs/2602.03641)).
 
 ## Authors
@@ -18,7 +20,7 @@ Generating synthetic tabular data under severe class imbalance is essential for 
 
 ## Folder Structure
 - `src/`: Contains the main source code for the project.
-- `conf/`: Configuration files, including `datagen.yaml`.
+- `src/syngen/conf`: Configuration files, including `datagen.yaml`.
 
 ## Versions Used
 - Python = 3.11.11
@@ -140,3 +142,5 @@ If you use this code in your research, please cite our paper:
   primaryClass={cs.LG},
   url={https://arxiv.org/abs/2602.03641}
 }
+
+See [`CITATION.cff`](./CITATION.cff) and [`LICENSE`](./LICENSE).
