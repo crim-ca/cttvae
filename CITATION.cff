@@ -15,9 +15,6 @@ identifiers:
   - type: doi
     value: "10.48550/arXiv.2602.03641"
     description: ""
-  - type: url
-    value: "https://cttvae.github.io"
-    description: ""
 contact:
   - given-names: Milosh
     family-names: Devic
