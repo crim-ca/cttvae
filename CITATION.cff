@@ -10,7 +10,7 @@ keywords:
 url: "https://github.com/crim-ca/cttvae"
 repository-code: "https://github.com/crim-ca/cttvae"
 license: MIT
-license-url: "https://github.com/crim-ca/cttvae/blob/main/LICENSE%"
+license-url: "https://github.com/crim-ca/cttvae/blob/main/LICENSE"
 identifiers:
   - type: doi
     value: "10.48550/arXiv.2602.03641"
