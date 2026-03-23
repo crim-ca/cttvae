@@ -253,61 +253,6 @@ class CTTVAE():
 
         return self.transformer.inverse_transform(fake)
 
-    # def sample(self, n_samples=100, condition_column=None, condition_value=None):
-    #     """
-    #     Sample data similar to training data, optionally conditioned on a discrete column value.
-    #     If no condition is provided, samples are generated proportionally to the class distribution.
-    #     """
-
-    #     # Encode training data to get latent means
-    #     self.encoder.eval()
-    #     with torch.no_grad():
-    #         enc_input = torch.Tensor(self.train_data).to(self._device)
-    #         mean, std, logvar, enc_embed = self.encoder(enc_input)
-
-    #     embeddings = torch.normal(mean=mean, std=std).cpu().numpy()
-
-    #     if condition_column is not None and condition_value is not None:
-    #         class_mask = self.train_data_copy[condition_column] == condition_value
-    #         if class_mask.sum() == 0:
-    #             raise ValueError(f"No samples found for: {condition_column} = {condition_value}")
-    #         filtered_embeddings = embeddings[class_mask.values]
-    #         synthetic_embeddings = z_gen(
-    #             filtered_embeddings, n_to_sample=n_samples,
-    #             metric='minkowski', interpolation_method='triangle'
-    #         )
-    #     else:
-    #         print("No condition provided, sampling proportionally to class distribution.")
-    #         # Sampling proportionally to the original class distribution
-    #         class_counts = self.train_data_copy["Exited"].value_counts(normalize=True)
-    #         print(f"Class distribution: {class_counts.to_dict()}")
-    #         synthetic_embeddings_list = []
-
-    #         for class_value, prop in class_counts.items():
-    #             n_class_samples = int(round(prop * n_samples))
-    #             print(f"Sampling {n_class_samples} samples for class {class_value}")
-    #             class_mask = self.train_data_copy["Exited"] == class_value
-    #             class_embeddings = embeddings[class_mask.values]
-    #             syn_emb = z_gen(
-    #                 class_embeddings, n_to_sample=n_class_samples,
-    #                 metric='minkowski', interpolation_method='triangle'
-    #             )
-    #             print(f"syn_emb shape: {syn_emb.shape}")
-    #             synthetic_embeddings_list.append(syn_emb)
-
-    #         synthetic_embeddings = np.vstack(synthetic_embeddings_list)
-    #         print(f"Total synthetic embeddings shape: {synthetic_embeddings.shape}")
-
-    #     noise = torch.Tensor(synthetic_embeddings).to(self._device)
-    
-    #     self.decoder.eval()
-    #     with torch.no_grad():
-    #         fake, _ = self.decoder(noise, enc_embed)
-    #         fake = torch.tanh(fake).cpu().numpy()
-    
-    #     return self.transformer.inverse_transform(fake)
-
-
 
     def set_device(self, device):
         """Set the `device` to be used ('GPU' or 'CPU)."""
